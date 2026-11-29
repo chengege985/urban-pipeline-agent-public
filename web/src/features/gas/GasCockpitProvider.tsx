@@ -19,7 +19,7 @@ import { cuvAgentFollowUp, cuvAgentRequest } from "./cuvAgentContext";
 import { benchmarkQuestion } from "./cuvBenchmarkContract";
 import { relatedAssetIds } from "./presentation";
 import { sameMonitoringReference } from "./monitoringContract";
-import { PUBLIC_DATASET_OPTIONS, PublicGasDatasetApi, type PublicDatasetId, type PublicDatasetOverview, type NgnFilters, type NgnHistoryKind } from "./publicDatasets";
+import { GAS_WORKSPACE_OPTIONS, PublicGasDatasetApi, type PublicDatasetId, type PublicDatasetOverview, type NgnFilters, type NgnHistoryKind } from "./publicDatasets";
 
 type Resource<T> = GasReadState<T> & { retry(): void };
 export type GasLayer = "edges" | "nodes" | "impact" | "labels";
@@ -116,7 +116,7 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
   const [activeDatasetId, setActiveDatasetId] = useState<PublicDatasetId>(() => {
     if (typeof window === "undefined") return "gas_m0_synthetic";
     const saved = window.localStorage.getItem("gas-active-public-dataset");
-    return PUBLIC_DATASET_OPTIONS.some(({ id }) => id === saved) ? saved as PublicDatasetId : "gas_m0_synthetic";
+    return GAS_WORKSPACE_OPTIONS.some(({ id }) => id === saved) ? saved as PublicDatasetId : "gas_m0_synthetic";
   });
   const [selectedPublicAssetId, setSelectedPublicAssetId] = useState<string | null>(null);
   const [selectedPublicEvent, setSelectedPublicEvent] = useState<Record<string, unknown> | null>(null);

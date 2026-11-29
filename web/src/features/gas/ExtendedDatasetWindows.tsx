@@ -36,7 +36,7 @@ export function useCharlottesville() {
     event: events.data?.items.find(({ id }) => id === eventId) };
 }
 
-function Fields({ values }: { values: [string, React.ReactNode][] }) {
+export function Fields({ values }: { values: [string, React.ReactNode][] }) {
   return <dl className="gas-fields">{values.map(([label, value]) =>
     <div key={label}><dt>{label}</dt><dd>{value ?? "未提供"}</dd></div>)}</dl>;
 }
@@ -266,7 +266,7 @@ export function SchutterwaldWindow({ id, w, mapMode }: { id: GasWindowId; w: Res
     <p><a href={data.source_refs?.[0]} target="_blank" rel="noreferrer">原始研究模型</a></p></section>;
 }
 
-function AssetPicker({ data, select }: { data: PublicDatasetOverview; select(id: string): void }) {
+export function AssetPicker({ data, select }: { data: PublicDatasetOverview; select(id: string): void }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const rows = (data.edges ?? []).filter(({ id }) => id.includes(search.trim()));

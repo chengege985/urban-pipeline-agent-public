@@ -29,13 +29,14 @@ import type { GasM2Binding } from "../../shared/contracts/platform";
 import "./gas-sprint01.css";
 import { PublicDatasetSummary, PublicDatasetWindow } from "./PublicDatasetViews";
 import { CharlottesvilleWindow, SchutterwaldWindow, useCharlottesville, useSchutterwald } from "./ExtendedDatasetWindows";
+import { FusionSummary, FusionWindow, useFusionWorkspace } from "./FusionWorkspace";
 import { SicilyWindow, useSicilyWorkspace } from "./SicilyWorkspace";
-import { PUBLIC_DATASET_OPTIONS } from "./publicDatasets";
+import { GAS_WORKSPACE_OPTIONS } from "./publicDatasets";
 import { GasLibWindow, useGasLibWorkspace, type GasLibMapView } from "./GasLibWorkspace";
 
 const datasetShortLabel = {
   sicily_transmission: "西西里", ngn_distribution_example: "NGN 配气样例",
-  charlottesville: "Charlottesville", schutterwald: "Schutterwald", aer_alberta: "AER", sgn_eastbourne: "SGN", ngn_the_north: "NGN", gaslib_582: "GasLib-582",
+  charlottesville: "Charlottesville", schutterwald: "Schutterwald", fusion: "三源融合研究工作区", aer_alberta: "AER", sgn_eastbourne: "SGN", ngn_the_north: "NGN", gaslib_582: "GasLib-582",
   merrimack_2018: "Merrimack", gas_m0_synthetic: "GAS-M0 合成",
 };
 
@@ -134,6 +135,7 @@ export function GasCockpit({ onNavigate }: { onNavigate(path: string): void }) {
   const gasLib = useGasLibWorkspace();
   const charlottesville = useCharlottesville();
   const schutterwald = useSchutterwald();
+  const fusion = useFusionWorkspace();
   const sicily = useSicilyWorkspace();
   const sicilyAgent = useSicilyAgent(sicily);
   const sicilySelected = c.activeDatasetId === "sicily_transmission";
@@ -156,8 +158,8 @@ export function GasCockpit({ onNavigate }: { onNavigate(path: string): void }) {
   const settings = useRef<HTMLDetailsElement>(null);
   const agentDisplay = gasAgentPresentation(c.agent);
   const impactTitle = c.activeWindow === "impact"
-    ? ({ charlottesville: "历史事件分析", sicily_transmission: "运行工况与稳态对比", ngn_distribution_example: "NGN 样例 · 工况压力" } as Partial<Record<typeof c.activeDatasetId, string>>)[c.activeDatasetId]
-    : undefined;
+    ? ({ charlottesville: "历史事件分析", fusion: "PHMSA 历史风险参考", sicily_transmission: "运行工况与稳态对比", ngn_distribution_example: "NGN 样例 · 工况压力" } as Partial<Record<typeof c.activeDatasetId, string>>)[c.activeDatasetId]
+    : fusion.active && c.activeWindow === "services" ? "已完成研究情景对比" : undefined;
   useEffect(() => { if (syntheticSelected) void c.agent.probe(); }, [c.agent.probe, c.caseIdentity, syntheticSelected]);
   useEffect(() => { setPublicMapMode("map"); setGasLibMapView("network"); }, [c.activeDatasetId]);
   useEffect(() => {
@@ -181,7 +183,8 @@ export function GasCockpit({ onNavigate }: { onNavigate(path: string): void }) {
   const monitoringAction = syntheticSelected && PRODUCT_EDITION !== "competition" ? <button type="button" data-testid="gas-monitoring-open" onClick={() => openData("demo")}>
     合成监测预警
   </button> : undefined;
-  const publicWindow = (id: GasWindowId) => c.publicOverview.error && !c.publicOverview.data
+  const publicWindow = (id: GasWindowId) => fusion.active ? <FusionWindow id={id} w={fusion} mapMode={publicMapMode} />
+    : c.publicOverview.error && !c.publicOverview.data
     ? <PublicDatasetWindow id={id} mapMode={publicMapMode} />
     : c.activeDatasetId === "charlottesville"
     ? <CharlottesvilleWindow id={id} w={charlottesville} mapMode={publicMapMode} />
@@ -245,7 +248,7 @@ export function GasCockpit({ onNavigate }: { onNavigate(path: string): void }) {
       </nav>}
       <nav className="gas-mode-switch" aria-label="中控模式">{(["overview", "risk", "emergency"] as const).map((mode) =>
         <button type="button" aria-pressed={c.mode === mode} key={mode} onClick={() => { c.setMode(mode); if (mode === "risk" &&
-          (c.activeDatasetId === "charlottesville" || c.activeDatasetId === "schutterwald" || c.activeDatasetId === "sicily_transmission" || c.activeDatasetId === "ngn_distribution_example")) c.openWindow("impact"); }}>{({ overview: "综合态势", risk: "风险分析", emergency: "应急推演" })[mode]}</button>)}</nav>
+          (fusion.active || c.activeDatasetId === "charlottesville" || c.activeDatasetId === "schutterwald" || c.activeDatasetId === "sicily_transmission" || c.activeDatasetId === "ngn_distribution_example")) c.openWindow("impact"); }}>{({ overview: "综合态势", risk: "风险分析", emergency: "应急推演" })[mode]}</button>)}</nav>
       {syntheticSelected && <button type="button" className="gas-provenance-badge" onClick={() => openData(project ? "m2" : "demo")} title="查看数据来源、完整性和业务边界">
         {project ? (m2.binding ? `GAS-M0 合成 · v${m2.binding.version}` : "GAS-M0 · 登记待就绪")
           : "GAS-M0 合成数据 · 未经业务验证"}
@@ -264,7 +267,7 @@ export function GasCockpit({ onNavigate }: { onNavigate(path: string): void }) {
               const status = c.hidden.has(winId) ? "已隐藏 · 恢复" : PRIMARY_GAS_WINDOWS.includes(winId) ? "主区已开" : c.activeWindow === winId ? "弹窗已开" : "打开面板";
               return <button type="button" key={id} data-window-control={id} onClick={() => { c.openWindow(winId); if (settings.current) settings.current.open = false; }}><span>{title}</span><small>{status}</small></button>;
             })}</div>
-            <div className="gas-settings-actions"><button type="button" onClick={() => { c.restoreWindows(); if (settings.current) settings.current.open = false; }}>恢复全部窗口</button><button type="button" onClick={() => { c.refresh(); if (project && syntheticSelected) m2.catalog.retry(); }}>刷新受控数据</button>
+            <div className="gas-settings-actions"><button type="button" onClick={() => { c.restoreWindows(); if (settings.current) settings.current.open = false; }}>恢复全部窗口</button><button type="button" onClick={() => { c.refresh(); if (project && syntheticSelected) m2.catalog.retry(); if (fusion.active) fusion.overview.retry(); }}>刷新受控数据</button>
               <button type="button" onClick={() => { if (!syntheticSelected) c.openWindow("boundary"); else c.go({ gasSection: "analysis", gasEventId: undefined, gasAssetId: undefined }); if (settings.current) settings.current.open = false; }}>风险就绪状态</button></div>
           </div>
         </details>
@@ -273,20 +276,20 @@ export function GasCockpit({ onNavigate }: { onNavigate(path: string): void }) {
           智能助手 <span data-testid="gas-agent-live-status">{syntheticSelected ? agentDisplay.label : sicilySelected ? "西西里 CUV" : "当前来源暂不可用"}</span>
         </button>
         <select className="gas-provenance-switcher" aria-label="更换数据集" data-testid="gas-dataset-switcher"
-          value={c.activeDatasetId} title={PUBLIC_DATASET_OPTIONS.find(({ id }) => id === c.activeDatasetId)?.label}
-          onChange={(event) => c.selectDataset(event.target.value as (typeof PUBLIC_DATASET_OPTIONS)[number]["id"])}>
-          {PUBLIC_DATASET_OPTIONS.map((option) => <option key={option.id} value={option.id}>{datasetShortLabel[option.id]}</option>)}
+          value={c.activeDatasetId} title={GAS_WORKSPACE_OPTIONS.find(({ id }) => id === c.activeDatasetId)?.label}
+          onChange={(event) => c.selectDataset(event.target.value as (typeof GAS_WORKSPACE_OPTIONS)[number]["id"])}>
+          {GAS_WORKSPACE_OPTIONS.map((option) => <option key={option.id} value={option.id}>{datasetShortLabel[option.id]}</option>)}
         </select>
       </div>
     </header>
-    {syntheticSelected
+    {fusion.active ? <FusionSummary w={fusion} /> : syntheticSelected
       ? (project ? <GasM2Indicators workspace={m2} /> : <GasRecordSummary catalogue={value} total={c.summary.data?.total ?? null} eventsTotal={c.events.data?.total ?? null} />)
       : <PublicDatasetSummary data={c.publicOverview.data} datasetId={c.activeDatasetId} loading={c.publicOverview.status === "loading" || c.publicOverview.status === "idle"}
         error={c.publicOverview.error?.message} />}
     {c.route.gasRouteError ? <div className="gas-inline-route-error" role="alert">{c.route.gasRouteError}</div> : null}
     <section className={`gas-cockpit-workspace gas-unified-workspace gas-layout-${c.layout}`} data-testid="gas-workspace">
       {PRIMARY_GAS_WINDOWS.map((id) => !c.hidden.has(id) ? <GasWindow key={`${id}:${c.windowRevision}`} id={id}
-        title={syntheticSelected ? (recordsWorkspace && id === "scenario" ? "资产与事件" : project && id === "topology" ? "空间视图" : undefined) : id === "topology" ? ({ charlottesville: "Charlottesville GIS", schutterwald: "Schutterwald", aer_alberta: "监管管线地图", sgn_eastbourne: "城市配气管线地图", ngn_the_north: "The North 配气管线", ngn_distribution_example: "NGN 配气样例管线", gaslib_582: GAS_WINDOWS.topology,
+        title={syntheticSelected ? (recordsWorkspace && id === "scenario" ? "资产与事件" : project && id === "topology" ? "空间视图" : undefined) : id === "topology" ? ({ charlottesville: "Charlottesville GIS", schutterwald: "Schutterwald", fusion: "Schutterwald 模型一张图", aer_alberta: "监管管线地图", sgn_eastbourne: "城市配气管线地图", ngn_the_north: "The North 配气管线", ngn_distribution_example: "NGN 配气样例管线", gaslib_582: GAS_WINDOWS.topology,
           merrimack_2018: "事故复盘", gas_m0_synthetic: GAS_WINDOWS.topology, sicily_transmission: "西西里输气拓扑" })[c.activeDatasetId]
           : id === "timeline" && (c.activeDatasetId === "sicily_transmission" || c.activeDatasetId === "ngn_distribution_example") ? "应急推演回放" : undefined}
         actions={id === "topology" ? mapActions : id === "scenario" ? monitoringAction : undefined}>{bodies[id]}</GasWindow> : <section className={`gas-hidden-slot gas-window-${id}`} key={id}><button type="button" onClick={() => c.openWindow(id)}>恢复{GAS_WINDOWS[id]}</button></section>)}
