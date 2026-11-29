@@ -1,5 +1,6 @@
 import type { GasTransport } from "./engineeringApi";
 import { GasApiError, gasHttpError } from "./engineeringApi";
+import { FUSION_PATH, type FusionAsset, type FusionCohort, type FusionComparison, type FusionContext, type FusionDraft, type FusionDraftInput, type FusionOverview, type FusionRun } from "./fusionContracts";
 
 export const PUBLIC_DATASET_OPTIONS = [
   { id: "charlottesville", label: "Charlottesville", mode: "Official GIS" },
@@ -14,7 +15,10 @@ export const PUBLIC_DATASET_OPTIONS = [
   { id: "gas_m0_synthetic", label: "GAS-M0 · 合成演示", mode: "合成数据" },
 ] as const;
 
-export type PublicDatasetId = (typeof PUBLIC_DATASET_OPTIONS)[number]["id"];
+export const GAS_WORKSPACE_OPTIONS = [
+  { id: "fusion", label: "三源融合研究工作区", mode: "研究基准" }, ...PUBLIC_DATASET_OPTIONS,
+] as const;
+export type PublicDatasetId = (typeof GAS_WORKSPACE_OPTIONS)[number]["id"];
 export type PublicDatasetFeature = {
   record_id?: string | null;
   pipe_id?: string | null;
@@ -232,6 +236,40 @@ export class PublicGasDatasetApi {
     }
     throw gasHttpError(response.status, response.body);
   }
+  fusionOverview(signal?: AbortSignal) {
+    return this.get(FUSION_PATH + "/overview", (v): v is FusionOverview => object(v)
+      && typeof v.stable_sha256 === "string" && object(v.manifest) && object(v.counts)
+      && Array.isArray(v.capabilities) && Array.isArray(v.snapshots), signal);
+  }
+  fusionAsset(pipe: string, signal?: AbortSignal) {
+    return this.get(FUSION_PATH + "/asset/" + encodeURIComponent(pipe), (v): v is FusionAsset => object(v)
+      && object(v.model) && object(v.model.asset) && v.model.asset.execution_pipe_id === pipe
+      && Array.isArray(v.model.cohorts) && object(v.historical_reference) && object(v.case_knowledge), signal);
+  }
+  fusionCohort(cohort: FusionCohort, snapshot: string, signal?: AbortSignal) {
+    return this.get(FUSION_PATH + "/cohort/" + cohort + "?limit=1", (v): v is FusionContext => object(v)
+      && object(v.model) && object(v.model.cohort) && v.model.cohort.cohort_id === cohort
+      && v.model.fusion_snapshot_sha256 === snapshot
+      && object(v.historical_reference) && object(v.case_knowledge), signal);
+  }
+  fusionDraft(input: FusionDraftInput, signal?: AbortSignal) {
+    return this.get(FUSION_PATH + "/draft", (v): v is FusionDraft => object(v) && typeof v.draft_id === "string"
+      && typeof v.draft_sha256 === "string" && object(v.draft) && v.draft.target_pipe_id === input.pipe
+      && v.draft.model_version === input.model_version && v.draft.fusion_snapshot_sha256 === input.fusion_snapshot_sha256
+      && v.draft.mode === input.mode && v.draft.execution_status === "not_run", signal, "POST", input);
+  }
+  fusionRun(draft: FusionDraft, signal?: AbortSignal) {
+    return this.get(FUSION_PATH + "/run", (v): v is FusionRun => object(v) && v.input_sha256 === draft.draft_sha256
+      && typeof v.result_sha256 === "string" && ["completed", "partial"].includes(String(v.execution_status))
+      && object(v.input) && object(v.confirmation) && v.confirmation.confirmed === true
+      && Array.isArray(v.stages) && v.stages.length === 3 && object(v.hydraulic_changes) && object(v.restoration), signal,
+      "POST", { draft_id: draft.draft_id, draft_sha256: draft.draft_sha256, confirmed: true });
+  }
+  fusionCompare(first: string, second: string, signal?: AbortSignal) {
+    return this.get(FUSION_PATH + "/compare", (v): v is FusionComparison => object(v) && Array.isArray(v.run_result_hashes)
+      && v.run_result_hashes[0] === first && v.run_result_hashes[1] === second
+      && object(v.second_minus_first) && object(v.hydraulic_changes), signal, "POST", { first, second });
+  }
   ngnSampleRun(version: string, period: string, edgeId: string, trend: boolean, signal?: AbortSignal) {
     const params = new URLSearchParams({ version, period, trend: String(trend) });
     if (edgeId) params.set("edge_id", edgeId);
@@ -303,6 +341,7 @@ export class PublicGasDatasetApi {
   overview(datasetId: PublicDatasetId, options: {
     fieldCentre?: string; offset?: number; search?: string; bbox?: string; ngnFilters?: NgnFilters; assetKind?: string;
   } = {}, signal?: AbortSignal) {
+    const source = datasetId === "fusion" ? "schutterwald" : datasetId;
     const params = new URLSearchParams({ limit: "120", offset: String(options.offset ?? 0) });
     if (datasetId === "aer_alberta" && options.fieldCentre) params.set("field_centre", options.fieldCentre);
     if (datasetId === "aer_alberta" && options.search?.trim()) params.set("search", options.search.trim());
@@ -320,8 +359,8 @@ export class PublicGasDatasetApi {
         if (value) params.set(key, value);
       }
     }
-    return this.get(`/api/v1/gas/public-data/${encodeURIComponent(datasetId)}/overview?${params}`,
-      (value): value is PublicDatasetOverview => validOverview(value, datasetId), signal);
+    return this.get(`/api/v1/gas/public-data/${encodeURIComponent(source)}/overview?${params}`,
+      (value): value is PublicDatasetOverview => validOverview(value, source), signal);
   }
   cvilleServiceLinks(oid: string, signal?: AbortSignal) {
     return this.get("/api/v1/gas/public-data/charlottesville/service-links/" + encodeURIComponent(oid),

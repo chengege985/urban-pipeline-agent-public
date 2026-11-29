@@ -555,6 +555,8 @@ def public_overview(dataset_id: str, *, limit: int = 100, offset: int = 0,
 
 
 def public_data_router() -> APIRouter:
+    from .fusion_api import fusion_router
+
     router = APIRouter(prefix="/api/v1/gas/public-data", tags=["gas-public-read-only"])
 
     def authorize_read(request: Request, dataset_id: str | None = None) -> None:
@@ -571,6 +573,8 @@ def public_data_router() -> APIRouter:
         if (principal.scope != "local" or not local_synthetic_anonymous_enabled() or not enabled
                 or peer not in {"127.0.0.1", "::1", "localhost", "testclient"}):
             raise HTTPException(403, "本地只读公开数据模式未启用；请启用GAS_PUBLIC_DATA_READONLY并仅绑定loopback")
+
+    router.include_router(fusion_router(authorize_read))
 
     @router.get("/catalog")
     def catalog(request: Request):
