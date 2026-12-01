@@ -7,6 +7,7 @@ import { useGasRead } from "./useGasRead";
 import { GasDrillTrend } from "./GasDrillTrend";
 import { GasTopicPanel, type useGasTopic } from "./GasTopicPanel";
 import type { GasScenarioController } from "./useGasScenario";
+import { CurrentObjectPanel } from "./CurrentObjectPanel";
 
 type RecordRow = GasM2RecordPage["items"][number];
 const views = [
@@ -173,6 +174,12 @@ export function GasM2Inspector({ workspace, topic, drill, openQuality, openQuali
 }) {
   const c = useGasCockpit();
   const id = c.route.gasAssetId ?? c.route.gasEventId;
+  const catalogUnavailable = !workspace.binding && Boolean(workspace.catalog.error);
+  if (!id && catalogUnavailable) {
+    return <section className="gas-sprint-inspector" data-testid="gas-m2-inspector">
+      <CurrentObjectPanel scope="citywide" />
+    </section>;
+  }
   return <section className="gas-sprint-inspector" data-testid="gas-m2-inspector">
     {!id && workspace.binding && <GasTopicPanel workspace={topic} openQuality={openQualityWorkbench} />}
     {!id && drill.workspace.data && <GasDrillTrend binding={drill.workspace.data.binding} count={drill.workspace.data.trust.observation_count} />}

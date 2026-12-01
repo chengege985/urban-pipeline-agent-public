@@ -7,7 +7,7 @@ export type GasLayout = "screen" | "command" | "analysis" | "compact";
 export type GasMap = "topology" | "gis";
 export const GAS_STEPS = ["select", "trigger", "impact", "compare", "explain"] as const;
 export type GasStep = (typeof GAS_STEPS)[number];
-export const GAS_TOPICS = ["assets", "monitoring", "alerts", "cuv", "governance", "report", "research", "assistant"] as const;
+export const GAS_TOPICS = ["assets", "monitoring", "alerts", "cuv", "governance", "report", "research", "research-pilot", "assistant"] as const;
 export type GasTopic = (typeof GAS_TOPICS)[number];
 export const PROJECT_GAS_MAP: GasMap = "gis";
 export interface GasEngineeringRoute {
@@ -29,6 +29,8 @@ export interface GasEngineeringRoute {
   gasEventKind?: GasEvent["event_kind"];
   gasEventState?: NonNullable<GasEvent["state"]>;
   gasDistrictId?: string;
+  gasMicroPilot?: boolean;
+  cqScope?: "main" | "site";
   gasSubnetId?: string;
   gasStep?: GasStep;
   gasRouteError?: string;
@@ -86,6 +88,10 @@ export function parseGasEngineeringRoute(segments: string[], params: URLSearchPa
       throw new Error("unrecognized gas route");
     }
     if (route.gasEventId === "" || route.gasAssetId === "") throw new Error("empty gas identity");
+    if (!segments.length && !route.topic && route.gasMap === "gis" && route.gasDistrictId === "500103"
+      && params.get("micro") === "1") route.gasMicroPilot = true;
+    const cq = params.get("cq");
+    if (!segments.length && !route.topic && route.gasDistrictId === "500103" && (cq === "main" || cq === "site")) route.cqScope = cq;
     return route;
   } catch {
     return { ...route, gasEventId: undefined, gasAssetId: undefined, gasObservation: undefined, gasSection: "events", gasCatalogueOpen: false,
@@ -119,11 +125,14 @@ export function gasEngineeringPath(route: Partial<GasEngineeringRoute> = {}, def
   const defaultMode = section === "analysis" ? "risk" : "overview";
   if (route.gasMode && route.gasMode !== defaultMode) params.set("mode", route.gasMode);
   if (route.gasLayout && (route.gasLayout !== "command" || route.gasLayoutPinned)) params.set("layout", route.gasLayout);
-  if (route.gasMap && (route.gasMap !== defaultMap || (route.gasSection === "assets" && route.gasAssetId))) params.set("map", route.gasMap);
+  if (route.gasMap && (route.gasMap !== defaultMap || (route.gasSection === "assets" && route.gasAssetId) || route.gasMicroPilot)) params.set("map", route.gasMap);
   if (route.gasCatalogueOpen && route.gasAssetId) params.set("catalogue", "1");
   if (route.gasEventKind) params.set("eventKind", route.gasEventKind);
   if (route.gasEventState) params.set("eventState", route.gasEventState);
   if (route.gasDistrictId) params.set("district", route.gasDistrictId);
+  if (path === "/gas" && !route.topic && route.gasDistrictId === "500103" && route.cqScope) params.set("cq", route.cqScope);
+  if (route.gasMicroPilot && path === "/gas" && !route.topic && (route.gasMap ?? defaultMap) === "gis"
+    && route.gasDistrictId === "500103") params.set("micro", "1");
   if (route.gasStep && route.gasStep !== "select") params.set("step", route.gasStep);
   if (route.topic) params.set("topic", route.topic);
   if ((route.gasMap ?? defaultMap) === "topology" && route.gasSubnetId) params.set("subnet", route.gasSubnetId);

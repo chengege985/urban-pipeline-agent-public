@@ -1,0 +1,19 @@
+.cq-panel { display:grid; gap:8px; align-content:start; }
+.cq-panel h3,.cq-panel p { margin:3px 0; }
+.cq-panel form,.cq-panel form label { display:grid; gap:5px; }
+.cq-panel button,.cq-panel input { background:var(--gas-surface-1); color:var(--gas-text); border:1px solid var(--gas-border); border-radius:5px; padding:5px; }
+.cq-panel button[aria-pressed="true"] { border-color:#78ded2; }
+.cq-list-row { text-align:start; }
+.cq-status { position:absolute; z-index:2; top:8px; left:8px; max-width:calc(100% - 16px); padding:4px 7px; border:1px solid #2f5267; border-radius:5px; background:#0e2535; color:var(--gas-gis-label); }
+.cq-status button { color:inherit; }
+.cq-schematic { background:var(--gas-gis-ground); height:100%; width:100%; }
+.cq-schematic g[role="button"] { cursor:pointer; }
+.cq-schematic text { fill:var(--gas-gis-label); font-size:13px; font-weight:650; text-anchor:middle; paint-order:stroke; stroke:var(--gas-gis-ground); stroke-width:3px; pointer-events:none; }
+.cq-schematic text[data-selected="true"] { fill:#ffd17d; }
+.cq-schematic circle { stroke:#07232c; stroke-width:1.6; }
+.cq-schematic g:focus-visible :is(circle, polyline:last-child) { stroke:#ffd17d; }
+.cq-node { position:relative; display:block; width:12px; height:12px; border-radius:50%; border:2px solid #193543; background:var(--cq-point); cursor:pointer; }
+.cq-node-label { position:absolute; z-index:1; bottom:calc(100% + 4px); left:50%; transform:translateX(-50%); white-space:nowrap; pointer-events:none;
+  color:#e8f9ff; background:#0c2335; border:1px solid #2b5269; border-radius:4px; padding:1px 4px; font-size:11px; font-weight:600; line-height:1.3; }
+.cq-node[data-label="interaction"]:not([data-selected="true"]):not(:hover) .cq-node-label { visibility:hidden; }
+.cq-node[data-selected="true"] .cq-node-label { color:#ffd17d; border-color:#ad8041; }

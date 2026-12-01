@@ -85,6 +85,7 @@ interface CockpitContext {
   askCuvBenchmark(binding: GasCuvBenchmarkBinding): Promise<void>;
   cuvApi: Pick<GasEngineeringApi, "cuvCollaboration" | "confirmCuvCollaboration" | "cuvEngineering" | "cuvBenchmark">;
   dataM2Api: Pick<GasEngineeringApi, "m2Catalog" | "m2Details" | "m2Records" | "m2Query" | "dataTopic" | "qualityWorkbench" | "topicQuery">;
+  researchApi: Pick<GasEngineeringApi, "fusionOverview" | "fusionModel" | "fusionAsset" | "fusionDraft" | "fusionRun" | "fusionCompare" | "fusionMicroArea">;
   scenarioApi: Pick<GasEngineeringApi, "scenario" | "createScenario" | "advanceScenario" | "explainScenario" | "scenarioReport"
     | "drillWorkspace" | "compareScenarios" | "queryDrillTool" | "sourceStress" | "explainSourceStress">;
   go(patch: Partial<GasEngineeringRoute>): void; selectEvent(id: string): void; selectAsset(id: string, keepEvent?: boolean, catalogue?: boolean): void;
@@ -120,11 +121,12 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
 }) {
   const api = useMemo(() => new GasEngineeringApi(new BrowserGasTransport(baseUrl)), [baseUrl]);
   const pilotApi = useMemo(() => new GasPilotApi(new BrowserGasTransport(baseUrl)), [baseUrl]);
+  const researchPilot = PRODUCT_EDITION === "project" && (route.topic === "research-pilot" || route.gasMicroPilot || route.cqScope);
   const [activeWindow, setActiveWindow] = useState<GasWindowId | null>(null);
   const readMonitoring = useCallback((signal: AbortSignal) => api.monitoring(signal), [api]);
   // The command-board summary needs the synthetic monitoring state up front; the
   // report is a single bounded 20-sample fixture, so loading it with the cockpit is cheap.
-  const monitoring = useGasRead(PRODUCT_EDITION !== "competition" ? "gas-monitoring" : null, readMonitoring);
+  const monitoring = useGasRead(PRODUCT_EDITION !== "competition" && !researchPilot ? "gas-monitoring" : null, readMonitoring);
   const readCase = useCallback((signal: AbortSignal) => api.catalogue(signal), [api]);
   const readSummary = useCallback((signal: AbortSignal) => api.assets(signal, { limit: 1, offset: 0 }), [api]);
   const readEvents = useCallback((signal: AbortSignal) => api.events(signal), [api]);
@@ -139,11 +141,11 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
   const readEvent = useCallback((signal: AbortSignal) => api.event(route.gasEventId!, signal), [api, route.gasEventId]);
   const readAsset = useCallback((signal: AbortSignal) => api.asset(route.gasAssetId!, signal), [api, route.gasAssetId]);
   // The case is loaded in exactly one place. Every window and detail maps against this object.
-  const caseView = useGasRead("gas-case", readCase);
-  const summary = useGasRead("gas-asset-total", readSummary);
-  const events = useGasRead("gas-events", readEvents);
-  const districts = useGasRead("gas-districts", readDistricts);
-  const capabilityResponse = useGasRead("gas-capabilities", readCapabilities);
+  const caseView = useGasRead(researchPilot ? null : "gas-case", readCase);
+  const summary = useGasRead(researchPilot ? null : "gas-asset-total", readSummary);
+  const events = useGasRead(researchPilot ? null : "gas-events", readEvents);
+  const districts = useGasRead(researchPilot ? null : "gas-districts", readDistricts);
+  const capabilityResponse = useGasRead(researchPilot ? null : "gas-capabilities", readCapabilities);
   const caseIdentity = caseView.data ? [caseView.data.case_id, caseView.data.network_id, caseView.data.algorithm_version,
     caseView.data.evidence.network_content_sha256, caseView.data.evidence.case_content_sha256].join("|") : "case-not-ready";
   const caseEvidence = caseView.data?.evidence;
@@ -160,18 +162,18 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
     ? observation.data : null;
   const readCuvReplay = useCallback((signal: AbortSignal) => api.cuvReplay(signal, caseView.data), [api, caseView.data]);
   const cuvReplay = useGasRead(
-    PRODUCT_EDITION !== "competition" && (activeWindow === "impact" || route.topic === "cuv") ? "gas-cuv-replay:" + caseIdentity : null,
+    PRODUCT_EDITION !== "competition" && !researchPilot && (activeWindow === "impact" || route.topic === "cuv") ? "gas-cuv-replay:" + caseIdentity : null,
     readCuvReplay,
   );
-  const event = useGasRead(route.gasEventId && !route.gasRouteError ? `${caseIdentity}:event:${route.gasEventId}` : null, readEvent);
+  const event = useGasRead(!researchPilot && route.gasEventId && !route.gasRouteError ? `${caseIdentity}:event:${route.gasEventId}` : null, readEvent);
   const eventAssetIds = useMemo(() => event.data ? relatedAssetIds(event.data) : [], [event.data]);
   const related = !route.gasEventId || Boolean(route.gasAssetId && eventAssetIds.includes(route.gasAssetId));
-  const asset = useGasRead(route.gasAssetId && related && !route.gasRouteError ? `${caseIdentity}:asset:${route.gasEventId ?? "independent"}:${route.gasAssetId}` : null, readAsset);
+  const asset = useGasRead(!researchPilot && route.gasAssetId && related && !route.gasRouteError ? `${caseIdentity}:asset:${route.gasEventId ?? "independent"}:${route.gasAssetId}` : null, readAsset);
   const directoryOpen = route.gasSection === "assets" && (!route.gasAssetId || route.gasCatalogueOpen === true);
   // GIS needs the same server-backed asset page to render authorized coordinates.
   // Keep the directory pagination contract and only activate the read while the
   // map is visible, so the map never falls back to a locally invented asset list.
-  const assets = useGasRead((directoryOpen || route.gasMap === "gis") && !route.gasRouteError
+  const assets = useGasRead(!researchPilot && (directoryOpen || route.gasMap === "gis") && !route.gasRouteError
     ? `${caseIdentity}:page:${route.assetType ?? "all"}:${route.assetPage}:${route.gasDistrictId ?? "city"}` : null, readPage);
   const index = useMemo(() => caseView.data ? indexGasRecords(caseView.data) : null, [caseView.data]);
   const eventMapping = useMemo(() => mapGasAssets(caseView.data, eventAssetIds), [caseView.data, eventAssetIds]);
@@ -474,6 +476,7 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
     assistantInput, setAssistantInput, agent, submitAgent, askCuvAgent, askCuvBenchmark,
     cuvApi: api,
     dataM2Api: api,
+    researchApi: api,
     scenarioApi: api,
     go, selectEvent, selectAsset,
     selectTopologyAsset: (id) => selectAsset(id, eventAssetIds.includes(id)),

@@ -8,11 +8,18 @@ import sys
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 
-from gas_amap_preview import PreviewAmap, DistrictResponse  # noqa: E402
+from gas_amap_preview import PreviewAmap, DistrictResponse, satellite_tile_coordinates  # noqa: E402
 
 KEY = "a" * 32
 CODE = "b" * 32
 PAYLOAD = {"status": "1", "infocode": "10000", "districts": [{"adcode": "500000", "polyline": ["x"]}]}
+
+
+def test_satellite_tiles_are_limited_to_chongqing_preview():
+    assert satellite_tile_coordinates("/_AMapService/cq-satellite/18/208643/108535") == (18, 208643, 108535)
+    assert satellite_tile_coordinates("/_AMapService/cq-satellite/18/0/0") is None
+    assert satellite_tile_coordinates("/_AMapService/cq-satellite/20/834572/434140") is None
+    assert satellite_tile_coordinates("/_AMapService/cq-satellite/18/../108535") is None
 
 
 def amap(tmp_path):

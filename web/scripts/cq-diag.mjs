@@ -1,0 +1,15 @@
+import { chromium } from "playwright";
+const origin = "http://127.0.0.1:8000";
+const chrome = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const outdir = "E:\\大项目\\实习\\管线健康度实施\\urban-pipeline-agent-catiseyeqaq-20261201\\engineering\\outputs\\cq-round-verify";
+const browser = await chromium.launch({ executablePath: chrome, args: ["--no-proxy-server"] });
+const page = await browser.newPage({ viewport: { width: 1520, height: 1000 } });
+page.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE ERROR:", m.text()); });
+page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
+await page.goto(origin + "/#/gas?district=500103&cq=main", { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(10000);
+await page.screenshot({ path: outdir + "\\diag.png" });
+const bodyText = (await page.locator("body").innerText()).slice(0, 500);
+console.log("BODY:", bodyText);
+console.log("has gis view:", await page.locator('[data-testid="gas-gis-view"]').count());
+await browser.close();

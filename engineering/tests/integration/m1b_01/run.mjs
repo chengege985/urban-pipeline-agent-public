@@ -13,7 +13,8 @@ const root = process.cwd();
 const work = path.resolve(process.argv[2]);
 const remote = process.argv[3];
 if (!/^\/tmp\/codex-m1b-[a-z0-9]+$/.test(remote)) throw Error("isolated workspace required");
-const host = process.env.M1B_SSH ?? "172.30.60.179";
+const host = process.env.M1B_SSH ?? "root@172.30.60.53";
+const sshPort = process.env.M1B_SSH_PORT ?? "1024";
 const require = createRequire(path.join(root,"frontend/package.json"));
 const {build} = require("esbuild");
 const {chromium} = require("playwright");
@@ -24,7 +25,7 @@ await build({entryPoints:[path.join(root,"tests/integration/m1b_01/ui.tsx")],bun
   alias:{"@m1b/provider":path.join(work,"frontend_copy/web/src/providers/platformProvider.ts"),
     "@m1b/transport":path.join(work,"frontend_copy/web/src/providers/platform/transport.ts")}});
 await writeFile(path.join(staticDir,"index.html"),'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>M1-B-01 合成联调</title><div id="root"></div><script type="module" src="/bundle.js"></script></html>');
-for(const file of ["bundle.js","index.html"]){execFileSync("scp",[path.join(staticDir,file),`${host}:${remote}/static/${file}`]);}
+for(const file of ["bundle.js","index.html"]){execFileSync("scp",["-P",sshPort,path.join(staticDir,file),`${host}:${remote}/static/${file}`]);}
 const sessions={alice:randomBytes(32).toString("hex"),bob:randomBytes(32).toString("hex")};
 const logs=[];const checks=[];const responses=[];const errors=[];const blockedExternal=[];const attempts=[];
 let server,tunnel,browser;
@@ -39,11 +40,11 @@ async function ready(child){
   });
 }
 try{
-  server=spawn("ssh",["-T",host,`cd /workdata/WaterPipNet/01_工程项目 && /workdata/WaterPipNet/.venv-agent/bin/python -B ${remote}/server.py ${remote}`],{stdio:["pipe","pipe","pipe"],windowsHide:true});
+  server=spawn("ssh",["-T","-p",sshPort,host,`cd /workdata/WaterPipNet/01_工程项目 && /workdata/WaterPipNet/.venv-agent/bin/python -B ${remote}/server.py ${remote}`],{stdio:["pipe","pipe","pipe"],windowsHide:true});
   server.stderr.on("data",b=>logs.push(b.toString()));
   const started=ready(server);server.stdin.write(JSON.stringify({sessions})+"\n");const {port}=await started;
   const local=await freePort();const base=`http://127.0.0.1:${local}`;
-  tunnel=spawn("ssh",["-N","-o","ExitOnForwardFailure=yes","-L",`127.0.0.1:${local}:127.0.0.1:${port}`,host],{stdio:["ignore","ignore","pipe"],windowsHide:true});
+  tunnel=spawn("ssh",["-N","-p",sshPort,"-o","ExitOnForwardFailure=yes","-L",`127.0.0.1:${local}:127.0.0.1:${port}`,host],{stdio:["ignore","ignore","pipe"],windowsHide:true});
   tunnel.stderr.on("data",b=>logs.push(b.toString()));
   for(let i=0;i<50;i++){try{if((await fetch(base)).status===200)break;}catch{}if(i===49)throw Error("tunnel not ready");await new Promise(r=>setTimeout(r,200));}
   const candidates=[process.env.M1B_BROWSER,"C:/Users/ASUS/AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe",chromium.executablePath()].filter(Boolean);

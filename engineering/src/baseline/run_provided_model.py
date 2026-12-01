@@ -25,7 +25,13 @@ import uuid
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
-ROOT = Path(__file__).resolve().parents[2]
+_SRC_ROOT = Path(__file__).resolve().parents[2]
+if str(_SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SRC_ROOT))
+
+from src.paths import project_root  # noqa: E402
+
+ROOT = project_root()
 PACKAGE = ROOT / "02_核查证据/程序包/运行程序结果260918"
 SOURCE = PACKAGE / "V1.0管道健康评价模型.py"
 INPUTS = {
@@ -179,7 +185,7 @@ def main():
     watched = [SOURCE, *INPUTS.values(), REFERENCE_XLSX, REFERENCE_TXT, ARCHIVE]
     hashes_before = {relative(path): digest(path) for path in watched}
     metadata = {
-        "run_id": run_id, "status": "running", "server": "172.30.60.179:8888",
+        "run_id": run_id, "status": "running", "server": "172.30.60.53:1024",
         "project_root": str(ROOT), "model_label": "baseline",
         "data_usage": "fixture_replay", "source_provenance": "provided_sample_unconfirmed",
         "started_at": started.isoformat(), "evaluation_clock": clock.isoformat(),

@@ -15,6 +15,7 @@ import { GasScenarioPanel } from "./GasScenarioPanel";
 import type { GasScenarioController } from "./useGasScenario";
 
 const TOPIC_META: Record<GasTopic, { title: string; description: string }> = {
+  "research-pilot": { title: "渝中区公开数据试点", description: "在研究模型原坐标中查看字段映射、公开证据和稳态推演。" },
   assets: { title: "资产与空间管理", description: "按管段、阀门、节点与事件查询当前 GAS-M0 合成登记，返回中控后保持选中对象。" },
   monitoring: { title: "监测预警与可信核验", description: "合成压力/流量观测、阈值版本、越限与恢复。TrustShield 回执只在已核验的演练工作区出现。" },
   alerts: { title: "事件处置", description: "合成事件身份、状态、来源证据与关联资产；人工处置不连接真实设施。" },

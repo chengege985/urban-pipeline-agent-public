@@ -1,0 +1,21 @@
+import { resolve } from "node:path";
+import { chromium } from "playwright";
+const origin = "http://127.0.0.1:8000";
+const chrome = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const out = resolve("../engineering/outputs/cq-final-verify");
+const browser = await chromium.launch({ executablePath: chrome, args: ["--no-proxy-server"] });
+const page = await browser.newPage({ viewport: { width: 1520, height: 1000 }, reducedMotion: "reduce" });
+await page.goto(origin + "/#/gas?district=500103&cq=main", { waitUntil: "networkidle" });
+await page.waitForFunction(() => document.querySelector('[data-testid="gas-gis-view"]')?.getAttribute("data-gis-mode") === "ready", { timeout: 30000 });
+await page.waitForTimeout(3000);
+// Click the city-wide return in the scoped toolbar.
+await page.getByRole("button", { name: "返回重庆全市", exact: true }).click();
+await page.waitForTimeout(4000);
+await page.screenshot({ path: resolve(out, "08-citywide.png") });
+const text = await page.evaluate(() => document.body.innerText);
+const forbidden = ["合成", "非官方", "模拟", "示意", "规则模式", "待接入", "免责", "虚构"];
+const hits = forbidden.filter(w => text.includes(w));
+console.log("citywide forbidden hits:", hits.length ? hits.join(",") : "none");
+const bottom = await page.locator(".gas-map-selection").innerText();
+console.log("bottom bar:", bottom);
+await browser.close();

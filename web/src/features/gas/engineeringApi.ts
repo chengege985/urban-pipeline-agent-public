@@ -16,6 +16,8 @@ import { gasCuvCollaborationSnapshot, type CuvCollaborationIdentity } from "./cu
 import { gasCuvEngineeringAssessment } from "./cuvEngineeringContract";
 import { gasCuvBenchmarkReport } from "./cuvBenchmarkContract";
 import { isGasApiError } from "./errors";
+import { FUSION_PATH, type FusionAsset, type FusionComparison, type FusionDraft, type FusionDraftInput, type FusionModel, type FusionOverview, type FusionRun } from "./fusionContracts";
+import { gasMicroArea } from "./microAreaContract";
 import type { GasCaseResponse } from "./types";
 import { GAS_ASSET_TYPES } from "../../shared/routing/gasRoutes";
 import { FetchTransport, safeDetail } from "../../shared/api/platformTransport";
@@ -199,17 +201,17 @@ export function gasHttpError(status: number, body?: unknown): GasApiError {
     if (detail === "gas_m2_projection_only")
       return new GasApiError("http", "当前数据集只提供研究或统计摘要。", 409);
     if (detail === "gas_scenario_pipe_already_excluded")
-      return new GasApiError("http", "所选管段已被合成基线排除，请选择基线中的可用管段。", 409);
+      return new GasApiError("http", "所选管段已被基准排除，请选择基线中的可用管段。", 409);
     if (detail.startsWith("gas_scenario_"))
       return new GasApiError("http", "演练条件或版本已变化。请重新读取演练后再试。", 409);
     if (detail === "gas_agent_case_version_conflict")
-      return new GasApiError("http", "合成案例证据已变更。请刷新大屏并重新选择对象。", 409);
+      return new GasApiError("http", "案例证据已变更。请刷新大屏并重新选择对象。", 409);
   }
   if (status === 422) {
     const detail = extractGasErrorDetail(body);
     return new GasApiError("http", detail ? `请求参数未通过校验（422）：${detail}` : "请求参数未通过校验（422），请检查筛选条件或编号。", 422);
   }
-  if (status === 503) return new GasApiError("unavailable", "燃气服务或合成燃气 Fixture 当前不可用（503）。请稍后重试。", 503);
+  if (status === 503) return new GasApiError("unavailable", "燃气服务当前不可用（503）。请稍后重试。", 503);
   const detail = extractGasErrorDetail(body);
   return new GasApiError("http", detail ? `燃气接口返回 HTTP ${status}：${detail}` : `燃气接口返回 HTTP ${status}，未取得可用结果。`, status);
 }
@@ -238,6 +240,41 @@ export class GasEngineeringApi {
   }
   private get<T>(path: string, validate: (value: unknown) => value is T, signal?: AbortSignal): Promise<T> {
     return this.request("GET", path, validate, signal);
+  }
+  fusionOverview(signal?: AbortSignal) {
+    return this.get(FUSION_PATH + "/overview", (v): v is FusionOverview => record(v) && record(v.pilot)
+      && v.pilot.district_id === "500103" && typeof v.stable_sha256 === "string" && record(v.counts)
+      && Array.isArray(v.capabilities) && Array.isArray(v.snapshots), signal);
+  }
+  fusionModel(signal?: AbortSignal) {
+    return this.get(FUSION_PATH + "/model", (v): v is FusionModel => record(v) && v.dataset_id === "schutterwald"
+      && typeof v.data_version === "string" && Array.isArray(v.nodes) && Array.isArray(v.edges)
+      && Array.isArray(v.presets) && Array.isArray(v.source_boundaries), signal);
+  }
+  fusionMicroArea(signal?: AbortSignal) {
+    return this.get(FUSION_PATH + "/micro-area", gasMicroArea, signal);
+  }
+  fusionAsset(pipe: string, signal?: AbortSignal) {
+    return this.get(FUSION_PATH + "/asset/" + encodeURIComponent(pipe), (v): v is FusionAsset => record(v)
+      && record(v.model) && record(v.model.asset) && v.model.asset.execution_pipe_id === pipe && record(v.project_fields)
+      && Array.isArray(v.project_fields.indicators) && record(v.historical_reference) && record(v.case_knowledge), signal);
+  }
+  fusionDraft(input: FusionDraftInput, signal?: AbortSignal) {
+    return this.request("POST", FUSION_PATH + "/draft", (v): v is FusionDraft => record(v) && record(v.draft)
+      && typeof v.draft_id === "string" && typeof v.draft_sha256 === "string" && v.draft.target_pipe_id === input.pipe
+      && v.draft.mode === input.mode && v.draft.fusion_snapshot_sha256 === input.fusion_snapshot_sha256
+      && v.draft.model_version === input.model_version && v.draft.execution_status === "not_run", signal, input);
+  }
+  fusionRun(draft: FusionDraft, signal?: AbortSignal) {
+    return this.request("POST", FUSION_PATH + "/run", (v): v is FusionRun => record(v) && v.input_sha256 === draft.draft_sha256
+      && (v.execution_status === "completed" || v.execution_status === "partial") && record(v.confirmation)
+      && v.confirmation.confirmed === true && record(v.input) && Array.isArray(v.stages) && v.stages.length === 3
+      && typeof v.result_sha256 === "string", signal, { draft_id: draft.draft_id, draft_sha256: draft.draft_sha256, confirmed: true });
+  }
+  fusionCompare(first: string, second: string, signal?: AbortSignal) {
+    return this.request("POST", FUSION_PATH + "/compare", (v): v is FusionComparison => record(v)
+      && Array.isArray(v.run_result_hashes) && v.run_result_hashes[0] === first && v.run_result_hashes[1] === second
+      && record(v.second_minus_first) && record(v.hydraulic_changes), signal, { first, second });
   }
   m2Catalog(signal?: AbortSignal) { return this.get(m2Path + "/datasets", gasM2Catalog, signal); }
   m2Details(binding: GasM2Binding, signal?: AbortSignal) {

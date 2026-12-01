@@ -1,0 +1,21 @@
+import { resolve } from "node:path";
+import { chromium } from "playwright";
+
+const origin = "http://127.0.0.1:8000";
+const chrome = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const browser = await chromium.launch({ executablePath: chrome, args: ["--no-proxy-server"] });
+const page = await browser.newPage({ viewport: { width: 1520, height: 1000 } });
+page.on("console", (m) => console.log("CONSOLE:", m.type(), m.text().slice(0, 160)));
+page.on("pageerror", (e) => console.log("PAGEERROR:", String(e).slice(0, 200)));
+page.on("response", (r) => { if (r.status() >= 400) console.log("HTTP", r.status(), r.url().slice(0, 160)); });
+await page.goto(origin + "/#/gas", { waitUntil: "domcontentloaded", timeout: 30000 });
+await page.waitForTimeout(8000);
+console.log("URL:", page.url());
+console.log("TITLE:", await page.title());
+const testids = await page.locator("[data-testid]").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")).slice(0, 20));
+console.log("TESTIDS:", JSON.stringify(testids));
+const buttons = await page.locator("button").evaluateAll((els) => els.map((e) => e.textContent.trim()).slice(0, 30));
+console.log("BUTTONS:", JSON.stringify(buttons));
+await page.screenshot({ path: resolve("../engineering/outputs/cq-satellite/diag.png") });
+await browser.close();
+console.log("diag done");

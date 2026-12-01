@@ -11,7 +11,7 @@ export function GasSurface({ route, navigate }: { route: AppRoute; navigate(path
       gasEventKind: route.gasEventKind, gasEventState: route.gasEventState, gasMode: route.gasMode, gasLayout: route.gasLayout,
       gasLayoutPinned: route.gasLayoutPinned, topic: route.topic,
       gasMap: route.gasMap, gasCatalogueOpen: route.gasCatalogueOpen, gasDistrictId: route.gasDistrictId, gasSubnetId: route.gasSubnetId,
-      gasStep: route.gasStep,
+      gasStep: route.gasStep, gasMicroPilot: route.gasMicroPilot, cqScope: route.cqScope,
     }} />
   </div>;
 }

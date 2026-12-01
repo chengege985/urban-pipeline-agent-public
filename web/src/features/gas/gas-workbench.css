@@ -163,6 +163,16 @@
 .gas-workbench th { color: var(--gas-ink-2); background: var(--gas-surface-2); }
 .gas-workbench td, .gas-workbench th { border-color: var(--gas-border); }
 .gas-cockpit-unified.gas-workbench :is(.gas-map-canvas,.gas-gis-canvas) { background: var(--gas-surface-0); border: 1px solid var(--gas-border); box-shadow: none; }
+.gas-cockpit-unified.gas-workbench .gas-gis-canvas {
+  --gas-gis-ground: #081723;
+  --gas-gis-grid: #102638;
+  --gas-gis-label: #e3f4fc;
+  background: var(--gas-gis-ground);
+}
+.gas-cockpit-unified.gas-workbench .gas-gis-canvas .gas-map-background { fill: var(--gas-gis-ground); fill-opacity: .76; }
+.gas-cockpit-unified.gas-workbench .gas-gis-canvas .gas-amap-host { background: var(--gas-gis-ground); }
+.gas-cockpit-unified.gas-workbench .gas-gis-canvas .gas-gis-chongqing-boundary { fill: #102c40; stroke: #69bcc9; }
+.gas-cockpit-unified.gas-workbench .gas-gis-canvas .gas-gis-river { stroke: #326486; }
 .gas-cockpit-unified.gas-workbench :is(.gas-map-toolbar,.gas-map-bottombar) { color: var(--gas-ink-2); background: transparent; gap: 8px; }
 .gas-workbench .gas-map-toolbar-title { color: var(--gas-ink-2); font-size: 12px; }
 .gas-workbench .gas-map-gesture-hint { background: var(--gas-surface-1); color: var(--gas-ink-2); }
@@ -185,8 +195,8 @@
 .gas-workbench .gas-topology-node text { fill: var(--gas-ink-1); }
 .gas-workbench .gas-gis-chongqing-boundary { fill: var(--gas-map-land); stroke: var(--gas-map-line); }
 .gas-workbench .gas-gis-river { stroke: var(--gas-map-river); }
-.gas-cockpit-unified.gas-workbench .gas-gis-district-node circle { fill: var(--gas-surface-1); stroke: var(--gas-brand); }
-.gas-cockpit-unified.gas-workbench .gas-gis-district-node text { fill: var(--gas-ink-1); stroke: var(--gas-surface-0); }
+.gas-cockpit-unified.gas-workbench .gas-gis-district-node circle { fill: #173850; stroke: #74c4d5; }
+.gas-cockpit-unified.gas-workbench .gas-gis-district-node text { fill: var(--gas-gis-label); stroke: var(--gas-gis-ground); }
 .gas-workbench .gas-gis-district-node.is-selected circle { fill: var(--gas-brand); }
 .gas-cockpit-unified.gas-workbench .gas-district-panel { top: auto; bottom: 30px; color: var(--gas-ink-1); background: var(--gas-surface-1); border-color: var(--gas-border-strong); box-shadow: var(--gas-shadow); font-size: 12px; }
 .gas-workbench .gas-district-panel-head strong, .gas-workbench .gas-cuv-boundaries li strong { color: var(--gas-ink-1); }

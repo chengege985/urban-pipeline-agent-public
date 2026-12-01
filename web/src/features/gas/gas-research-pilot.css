@@ -1,0 +1,20 @@
+.gas-research-pilot { max-width: 1320px; margin: 0 auto; padding: 18px 24px; display: grid; gap: 14px; }
+.gas-research-pilot h2, .gas-research-pilot h3, .gas-research-pilot p { margin: 0; }
+.gas-research-pilot p { line-height: 1.65; }
+.gas-research-card { min-width: 0; display: grid; gap: 10px; padding: 16px; border: 1px solid var(--gas-border); border-radius: 10px; }
+.gas-research-card > a, .gas-research-card > button { justify-self: start; }
+.gas-research-card a { color: var(--gas-brand-strong); }
+.gas-research-card code { overflow-wrap: anywhere; }
+.gas-research-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 365px), 1fr)); }
+.gas-research-controls { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
+.gas-research-controls label { display: grid; gap: 4px; }
+.gas-research-controls select { max-width: min(100%, 300px); }
+.gas-research-card table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.gas-research-card th, .gas-research-card td { padding: 7px 9px; border-bottom: 1px solid var(--gas-border); text-align: left; }
+.gas-research-map { width: 100%; height: auto; max-height: 450px; border: 1px solid var(--gas-border); border-radius: 8px; }
+.gas-research-map line { vector-effect: non-scaling-stroke; stroke-width: 1.1px; cursor: pointer; }
+.gas-research-map .is-main { stroke: #4794b7; }
+.gas-research-map .is-service { stroke: #6ba59a; opacity: .65; }
+.gas-research-map .is-selected { stroke: #ffc44d; stroke-width: 5px; }
+.gas-research-map .is-outage { stroke: #ff725a; stroke-width: 5px; }
+.gas-research-map circle { fill: #58bd8f; stroke: #163c37; stroke-width: 1px; pointer-events: none; }

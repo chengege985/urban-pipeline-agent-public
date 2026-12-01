@@ -91,13 +91,9 @@
 }
 .gas-sprint-cockpit .gas-gis-canvas { border-radius: 6px; }
 .gas-sprint-cockpit .gas-gis-canvas > svg {
-  background-image: linear-gradient(var(--gas-border) 1px, transparent 1px),
-    linear-gradient(90deg, var(--gas-border) 1px, transparent 1px);
+  background-image: linear-gradient(var(--gas-gis-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--gas-gis-grid) 1px, transparent 1px);
   background-size: 44px 44px;
-}
-.gas-sprint-cockpit .gas-gis-canvas .gas-map-background {
-  fill: var(--gas-surface-0);
-  fill-opacity: .76;
 }
 .gas-sprint-cockpit .gas-gis-unavailable-bar .gas-gis-state-copy {
   display: block;

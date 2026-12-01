@@ -1,0 +1,12 @@
+import { chromium } from "playwright";
+const origin = "http://127.0.0.1:8000";
+const chrome = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const browser = await chromium.launch({ executablePath: chrome, args: ["--no-proxy-server"] });
+const page = await browser.newPage({ viewport: { width: 1520, height: 1000 } });
+await page.goto(origin + "/#/gas", { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(9000);
+const details = page.locator('[data-window-id="selected"] details').filter({ hasText: "压力流量趋势" });
+await details.locator("summary").click();
+await page.waitForTimeout(1000);
+console.log((await details.innerText()).slice(0, 600));
+await browser.close();

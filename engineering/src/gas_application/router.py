@@ -19,6 +19,7 @@ from .cuv_benchmark import GasCuvBenchmarkReport, run_public_benchmark
 from .cuv_engineering import GasCuvEngineeringAssessment, GasCuvSourceBinding, engineering_assessment
 from .cuv_evidence import GasCuvReplayResponse
 from .public_data import GasPublicDataService, gas_public_data_router
+from .fusion_api import fusion_router
 from .knowledge import GasKnowledgeCatalogResponse, GasKnowledgeQueryRequest, GasKnowledgeQueryResponse, GasKnowledgeService
 from .data_m2 import gas_m2_router
 from .data_workbench import gas_data_workbench_router
@@ -204,6 +205,7 @@ def gas_engineering_router(
     router.include_router(gas_disposition_router(fixture_service))
     router.include_router(gas_cuv_collaboration_router(fixture_service, store=collaboration_store))
     router.include_router(gas_public_data_router(public_service))
+    router.include_router(fusion_router())
     @router.get("/knowledge/catalog", response_model=GasKnowledgeCatalogResponse, responses=COMMON_ERRORS,
                 openapi_extra={"security": [{"WaterToken": []}]})
     def knowledge_catalog(request: Request):

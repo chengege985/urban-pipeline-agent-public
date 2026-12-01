@@ -36,13 +36,13 @@ export function GasBuildIdentity() {
   const commit = frontend?.sourceCommit ?? runtime?.source_commit ?? null;
   const contract = frontend?.contractSha256 ?? runtime?.contract_sha256 ?? null;
   const label = !loaded ? "系统核对中"
-    : state === "mismatch" ? "演示版本待核对"
-    : runtime?.model_status === "ready" ? "演示系统就绪"
-      : "演示系统待确认";
+    : state === "mismatch" ? "系统版本待核对"
+    : runtime?.model_status === "ready" ? "系统就绪"
+      : "系统状态待确认";
   return <span className="gas-build-identity" role="status" data-testid="gas-build-identity"
     data-identity-state={state} data-source-commit={commit ?? ""} data-contract-sha256={contract ?? ""}
     data-model-id={runtime?.model_id ?? ""} data-model-status={runtime?.model_status ?? "unknown"}
-    title={runtime?.model_status === "ready" ? "演示系统和智能助手已就绪。技术版本号保存在系统记录中。" : "演示系统状态待确认。技术版本号保存在系统记录中。"}>
+    title={runtime?.model_status === "ready" ? "系统和智能助手已就绪。技术版本号保存在系统记录中。" : "系统状态待确认。技术版本号保存在系统记录中。"}>
     {label}
   </span>;
 }

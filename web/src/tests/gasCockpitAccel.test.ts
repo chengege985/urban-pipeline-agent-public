@@ -373,7 +373,7 @@ describe("V1.1 SSR cockpit views preserve unavailable boundaries", () => {
     expect(html).toContain('data-testid="gas-gis-unavailable"');
     expect(html).toContain("重庆全域行政 GIS 视图");
     expect(html).toContain("渝中区");
-    expect(html).toContain("查看管网示意图");
+    expect(html).toContain("查看管网拓扑图");
     expect(html).not.toContain("amap-container");
     expect(html).not.toContain("<iframe");
   });

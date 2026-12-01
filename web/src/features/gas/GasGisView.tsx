@@ -20,12 +20,14 @@ import {
   loadAmapSdk,
   readAmapBoundary,
   readControlledAmapConfig,
+  type AmapLayer,
   type AmapMap,
   type AmapSdk,
 } from "./amapLoader";
 import { zoomGasViewport, DEFAULT_VIEWPORT, type Viewport } from "./cockpitModel";
 import { gasLocationReason, hasAuthorizedGasLocation, relatedAssetIds } from "./presentation";
-import { useGasTheme } from "./gasTheme";
+import { GasMicroPilot } from "./GasMicroPilot";
+import { CqLayer, useCqPilot } from "./CqPilot";
 
 const ZONES: readonly ChongqingZone[] = ["主城核心区", "主城新区", "渝东北", "渝东南"];
 const DISTRICT_COUNT = CHONGQING_DISTRICTS.length;
@@ -42,7 +44,11 @@ function coordsToPath(coords: readonly [number, number][], close = false): strin
 
 export function GasGisView() {
   const c = useGasCockpit();
-  const { theme } = useGasTheme();
+  const cq = useCqPilot();
+  const cqScope = cq?.area?.scope ?? c.route.cqScope;
+  const scoped = Boolean(cq);
+  const mapMode = scoped && c.route.gasMap === "gis";
+  const micro = PRODUCT_EDITION === "project" && c.route.gasMicroPilot === true;
   const [zoneFilter, setZoneFilter] = useState<"all" | ChongqingZone>("all");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [viewport, setViewport] = useState<Viewport>(DEFAULT_VIEWPORT);
@@ -54,6 +60,8 @@ export function GasGisView() {
   const [sdkError, setSdkError] = useState<string>();
   const [sdkAttempt, setSdkAttempt] = useState(0);
   const [amap, setAmap] = useState<{ sdk: AmapSdk; map: AmapMap; alive: boolean }>();
+  const [baseMode, setBaseMode] = useState<"vector" | "satellite">("vector");
+  const satelliteRef = useRef<AmapLayer | undefined>(undefined);
 
   const selectedDistrict = useMemo(
     () => findChongqingDistrict(c.selectedDistrictId),
@@ -98,9 +106,10 @@ export function GasGisView() {
     loadAmapSdk(amapConfig)
       .then((sdk) => {
         if (cancelled || !amapContainerRef.current) return;
+        // Keep the default vector layer so the darkblue map style applies.
         const map = new sdk.Map(amapContainerRef.current, {
           viewMode: "2D", zoom: 8, center: [CHONGQING_CENTER.lon, CHONGQING_CENTER.lat],
-          mapStyle: "amap://styles/darkblue",
+          mapStyle: "amap://styles/darkblue", zooms: [2,20], dragEnable:true, scrollWheel:true, touchZoom:true,
         });
         activeMap = { sdk, map, alive: true };
         setAmap(activeMap);
@@ -111,13 +120,50 @@ export function GasGisView() {
       });
     return () => {
       cancelled = true;
+      satelliteRef.current = undefined;
       if (activeMap) { activeMap.alive = false; activeMap.map.destroy(); }
     };
   }, [amapConfig, sdkAttempt]);
 
+  // Add or remove the opaque native satellite layer; pilot overlays stay on top.
+  // Always build a fresh layer on activation so tiles retry after a network outage.
   useEffect(() => {
-    if (amap) amap.map.setMapStyle(theme === "light" ? "amap://styles/normal" : "amap://styles/darkblue");
-  }, [amap, theme]);
+    if (!amap?.alive || !amap.sdk.TileLayer) return;
+    if (baseMode === "satellite") {
+      if (satelliteRef.current) amap.map.remove(satelliteRef.current);
+      satelliteRef.current = new amap.sdk.TileLayer.Satellite({ zIndex: 120 });
+      amap.map.add(satelliteRef.current);
+    } else if (satelliteRef.current) {
+      amap.map.remove(satelliteRef.current);
+      satelliteRef.current = undefined;
+    }
+  }, [amap, baseMode]);
+
+  useEffect(() => {
+    const host = amapContainerRef.current;
+    if (!mapMode || !amap?.alive || !host) return;
+    let delta = 0;
+    let lastEvent = 0;
+    let lastZoom = 0;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.deltaY) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const now = performance.now();
+      const step = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? host.clientHeight : 1);
+      if (now - lastEvent > 220 || delta * step < 0) delta = 0;
+      lastEvent = now;
+      delta += step;
+      if (Math.abs(delta) < 32 || now - lastZoom < 120) return;
+      // Map SDK methods keep the native camera, overlays and imagery in sync.
+      if (delta < 0) amap.map.zoomIn();
+      else amap.map.zoomOut();
+      lastZoom = now;
+      delta = 0;
+    };
+    host.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    return () => host.removeEventListener("wheel", onWheel, true);
+  }, [amap, mapMode]);
 
   const adcode = selectedDistrict?.district_id ?? "500000";
   const [retryBoundary, setRetryBoundary] = useState(0);
@@ -132,7 +178,7 @@ export function GasGisView() {
   const amapError = boundaryIssue?.message ?? sdkError;
 
   useEffect(() => {
-    if (!amap) return;
+    if (!amap || scoped) return;
     const controller = new AbortController();
     setBoundary(undefined);
     const lookup = () => readAmapBoundary(amap.sdk, adcode, controller.signal)
@@ -151,11 +197,11 @@ export function GasGisView() {
       window.clearTimeout(start);
       controller.abort();
     };
-  }, [amap, adcode, retryBoundary]);
+  }, [amap, adcode, retryBoundary, scoped]);
 
   useEffect(() => {
     const Polygon = amap?.sdk.Polygon;
-    if (!amap || !Polygon || !currentRings) return;
+    if (scoped || micro || !amap || !Polygon || !currentRings) return;
     if (!c.gisLayers.adminRegions) {
       const center = selectedDistrict ? [selectedDistrict.refLon, selectedDistrict.refLat] as [number, number]
         : [CHONGQING_CENTER.lon, CHONGQING_CENTER.lat] as [number, number];
@@ -168,10 +214,10 @@ export function GasGisView() {
     const side = drawerOpen && (amapContainerRef.current?.clientWidth ?? 0) > 640 ? 270 : 32;
     amap.map.setFitView(overlays, true, [32, 32, 32, side], selectedDistrict ? 13 : 9);
     return () => { if (amap.alive) amap.map.remove(overlays); };
-  }, [amap, selectedDistrict, currentRings, c.gisViewportRevision, c.gisLayers.adminRegions, drawerOpen]);
+  }, [scoped, micro, amap, selectedDistrict, currentRings, c.gisViewportRevision, c.gisLayers.adminRegions, drawerOpen]);
 
   useEffect(() => {
-    if (!amap?.sdk.Marker || amapStatus !== "ready") return;
+    if (scoped || micro || !amap?.sdk.Marker || amapStatus !== "ready") return;
     const Marker = amap.sdk.Marker;
     const positions = [
       ...(c.gisLayers.authorizedAssets ? authorizedAssets : []),
@@ -195,11 +241,11 @@ export function GasGisView() {
       for (const { marker, handler } of handlers) (marker as ClickableMarker).off?.("click", handler);
       if (amap.alive) amap.map.remove(features);
     };
-  }, [amap, amapStatus, authorizedAssets, authorizedEvents, c.gisLayers.authorizedAssets, c.gisLayers.authorizedEvents, c.locateAssetsOnMap]);
+  }, [scoped, micro, amap, amapStatus, authorizedAssets, authorizedEvents, c.gisLayers.authorizedAssets, c.gisLayers.authorizedEvents, c.locateAssetsOnMap]);
 
   // 高德底图模式下也要保留区县点位：点击即可选中区县并打开右侧详情。
   useEffect(() => {
-    if (!amap?.sdk.Marker || amapStatus !== "ready" || !c.gisLayers.adminRegions) return;
+    if (scoped || micro || !amap?.sdk.Marker || amapStatus !== "ready" || !c.gisLayers.adminRegions) return;
     const Marker = amap.sdk.Marker;
     type ClickableMarker = { on?: (event: string, callback: () => void) => void; off?: (event: string, callback: () => void) => void };
     const handlers: Array<{ marker: unknown; handler: () => void }> = [];
@@ -219,7 +265,7 @@ export function GasGisView() {
           pos, text: `${zoneLabel[zone]} ${items.length}`, cluster: true,
           title: `${zone} ${items.length} 个区县，点击展开`,
           selected: items.some((district) => district.district_id === c.selectedDistrictId),
-          onClick: () => { setZoneFilter(zone); amap.map.setZoomAndCenter(9, [pos.lon, pos.lat]); },
+          onClick: () => { setZoneFilter(zone); amap.map.setZoomAndCenter(zone === "主城核心区" ? 11 : 9, [pos.lon, pos.lat]); },
         };
       })
       : CHONGQING_DISTRICTS.filter((district) => district.zone === zoneFilter).map((district) => ({
@@ -246,7 +292,7 @@ export function GasGisView() {
       for (const { marker, handler } of handlers) (marker as ClickableMarker).off?.("click", handler);
       if (amap.alive) amap.map.remove(markers);
     };
-  }, [amap, amapStatus, zoneFilter, c.selectedDistrictId, c.selectDistrict, c.gisLayers.adminRegions]);
+  }, [scoped, micro, amap, amapStatus, zoneFilter, c.selectedDistrictId, c.selectDistrict, c.gisLayers.adminRegions]);
 
   useEffect(() => {
     const element = svgRef.current;
@@ -285,13 +331,30 @@ export function GasGisView() {
   const selectedEventRelatedIds = selectedEvent ? relatedAssetIds(selectedEvent) : [];
   const canUseTopology = c.mapping.edgeIds.length + c.mapping.nodeIds.length > 0;
 
+  const openMain = () => c.go({cqScope:"main", gasMicroPilot:undefined, gasDistrictId:"500103", gasMap:"gis", topic:undefined,
+    gasSection:"events", gasEventId:undefined, gasAssetId:undefined, gasObservation:undefined});
+  const online = scoped ? mapMode && Boolean(amap?.sdk.Polyline && amap.sdk.Marker) : amapStatus === "ready";
   return (
-    <div className="gas-topology-shell gas-gis-shell" data-testid="gas-gis-view" aria-label="重庆全域行政 GIS 视图" data-gis-mode={amapStatus}
+    <div className="gas-topology-shell gas-gis-shell" data-testid="gas-gis-view" aria-label={scoped ? "渝中试点 GIS 视图" : micro ? "渝中区微区 GIS 视图" : "重庆全域行政 GIS 视图"} data-gis-mode={online ? "ready" : amapStatus}
       data-gis-adcode={adcode} data-gis-error={boundaryIssue?.reason} data-gis-provider-code={boundaryIssue?.providerCode}>
       <div className="gas-map-toolbar gas-gis-toolbar">
+        {scoped ? <>
+          <span className="gas-map-toolbar-title">渝中区 · 本地试点</span>
+          <span className="gas-map-toolbar-actions">
+            {online && <><button aria-label="放大地图" onClick={() => amap?.map.zoomIn()}>＋</button><button aria-label="缩小地图" onClick={() => amap?.map.zoomOut()}>－</button>
+              <button aria-pressed={baseMode === "satellite"} onClick={() => setBaseMode((mode) => mode === "satellite" ? "vector" : "satellite")}>{baseMode === "satellite" ? "矢量图" : "卫星图"}</button></>}
+            {cqScope === "site" ? <button onClick={openMain}>返回主城</button> : <button onClick={() => c.go({cqScope:"site"})}>新东福花园</button>}
+            <button onClick={() => c.go({cqScope:undefined, gasMap:"gis", gasDistrictId:undefined, gasMode:"overview"})}>返回重庆全市</button>
+          </span>
+        </> : micro ? <>
+          <span className="gas-map-toolbar-title">示意线位 · 公开样例属性</span>
+          <span className="gas-map-toolbar-actions">
+            <button type="button" onClick={() => c.go({ gasMicroPilot: undefined })}>返回渝中区地图</button>
+          </span>
+        </> : <>
         <span className="gas-map-toolbar-title">
           <span className="gas-mode-pill is-emergency" title={amapError ?? undefined}>{amapStatus === "ready" ? "在线区划" : amapStatus === "loading" ? "地图加载中" : "离线区划"}</span>
-          {authorizedAssets.length === 0 && <strong className="gas-gis-unavailable-bar" data-testid="gas-gis-unavailable" title={amapConfig.configured ? undefined : "高德运行配置待提供"}>本图只有行政区划和已授权坐标</strong>}
+          {authorizedAssets.length === 0 && <strong className="gas-gis-unavailable-bar" data-testid="gas-gis-unavailable">基础地理图层</strong>}
         </span>
         <div className="gas-gis-controls">
           <label className="gas-gis-district-select">
@@ -312,19 +375,22 @@ export function GasGisView() {
           <span className="gas-map-toolbar-actions">
             <button type="button" aria-label="放大地图" onClick={() => amapStatus === "ready" ? amap?.map.zoomIn() : setViewport((cur) => zoomGasViewport(cur, 1.2))}>＋</button>
             <button type="button" aria-label="缩小地图" onClick={() => amapStatus === "ready" ? amap?.map.zoomOut() : setViewport((cur) => zoomGasViewport(cur, 0.84))}>－</button>
-            <button type="button" onClick={() => selectDistrictFromToolbar("500103")}>聚焦主城</button>
+            <button type="button" onClick={() => PRODUCT_EDITION === "project" ? openMain() : selectDistrictFromToolbar("500103")}>聚焦主城</button>
             <button type="button" onClick={() => selectDistrictFromToolbar(null)}>返回重庆全市</button>
             <button type="button" onClick={() => setDrawerOpen((v) => !v)}>{drawerOpen ? "收起区县栏" : "展开区县栏"}</button>
-            <button type="button" onClick={() => c.go({ gasMap: "topology" })}>查看管网示意图</button>
+            <button type="button" onClick={() => c.go({ gasMap: "topology" })}>查看管网拓扑图</button>
           </span>
         </div>
+        </>}
       </div>
 
       <div className="gas-map-canvas gas-gis-canvas" data-district-open={drawerOpen} data-testid="gas-central-view">
-        {amapStatus === "fallback" && amapConfig.configured && <button type="button" className="gas-gis-retry" onClick={() => amap ? setRetryBoundary(value => value + 1) : setSdkAttempt(value => value + 1)}>重试在线边界</button>}
+        {!online && amapStatus === "fallback" && amapConfig.configured && (!scoped || mapMode) && <button type="button" className="gas-gis-retry" onClick={() => amap && !mapMode ? setRetryBoundary(value => value + 1) : setSdkAttempt(value => value + 1)}>{scoped || micro ? "重试在线地图" : "重试在线边界"}</button>}
         {amapConfig.configured && <div ref={amapContainerRef} className="gas-amap-host" data-testid="gas-amap-host"
-          aria-hidden={amapStatus !== "ready"}
-          style={amapStatus === "ready" ? undefined : { opacity: 0, visibility: "hidden", pointerEvents: "none" }} />}
+          aria-hidden={!online}
+          style={online ? undefined : { opacity: 0, visibility: "hidden", pointerEvents: "none" }} />}
+        {scoped ? <CqLayer key={cqScope} amap={online ? amap : undefined} host={amapContainerRef.current}
+          satellite={amapConfig.cqSatellite} mapStatus={mapMode ? online ? "ready" : amapStatus : undefined} /> : micro ? <GasMicroPilot amap={online ? amap : undefined} host={amapContainerRef.current} /> : <>
         {amapStatus !== "ready" && (
           <svg
             ref={svgRef}
@@ -348,9 +414,9 @@ export function GasGisView() {
             onPointerUp={() => { panRef.current = null; }}
             onPointerCancel={() => { panRef.current = null; }}
           >
-            <rect className="gas-map-background" width="1000" height="640" fill="var(--gas-surface-0)" />
+            <rect className="gas-map-background" width="1000" height="640" />
             <g data-testid="gas-gis-viewport-transform" data-zoom={viewport.zoom} transform={`translate(${viewport.x} ${viewport.y}) scale(${viewport.zoom})`}>
-              {c.gisLayers.adminRegions && PRODUCT_EDITION === "competition" ? (
+              {c.gisLayers.adminRegions ? (
                 <>
                   <path d={outlinePath} className="gas-gis-chongqing-boundary" />
                   <path d={yangtzePath} className="gas-gis-river" />
@@ -475,18 +541,19 @@ export function GasGisView() {
         ) : null}
 
         <div className="gas-map-gesture-hint">拖动平移 · 滚轮缩放 · 点击区县居中 · 选择区县查看详情 · 返回重庆全市</div>
+        </>}
       </div>
 
-      <div className="gas-map-bottombar" data-testid="gas-gis-layers">
+      {!scoped && !micro && <div className="gas-map-bottombar" data-testid="gas-gis-layers">
         <div className="gas-layer-toggles" aria-label="GIS地图图层管理">
           <label><input type="checkbox" checked={c.gisLayers.adminRegions} onChange={() => c.toggleGisLayer("adminRegions")} />重庆区县</label>
           <label><input type="checkbox" checked={c.gisLayers.authorizedAssets} onChange={() => c.toggleGisLayer("authorizedAssets")} />真实管线（{authorizedAssets.length}）</label>
           <label><input type="checkbox" checked={c.gisLayers.authorizedEvents} onChange={() => c.toggleGisLayer("authorizedEvents")} />真实事件（{authorizedEvents.length}）</label>
         </div>
         <p className="gas-map-selection" role="status">
-          {amapStatus === "ready" ? "在线地图" : "离线地图"} · 合成管网不在本图 · 已授权坐标 {authorizedAssets.length}
+          {amapStatus === "ready" ? "在线地图" : "高德运行配置待提供"} · 已授权坐标 {authorizedAssets.length}
         </p>
-      </div>
+      </div>}
     </div>
   );
 }

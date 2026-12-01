@@ -5,10 +5,10 @@ export const assetTypes: Record<GasAsset["asset_type"], string> = {
   regulator: "调压节点", junction: "普通节点",
 };
 export const eventKinds: Record<GasEvent["event_kind"], string> = {
-  given_fault: "假设故障", given_isolation: "假设关阀", synthetic_observation: "模拟监测",
+  given_fault: "假设故障", given_isolation: "假设关阀", synthetic_observation: "在线监测",
 };
 export const eventStates: Record<NonNullable<GasEvent["state"]>, string> = {
-  synthetic_given: "演示设定", open: "待处理", acknowledged: "已确认", closed: "已关闭",
+  synthetic_given: "监测设定", open: "待处理", acknowledged: "已确认", closed: "已关闭",
 };
 type LocatedObject = Pick<GasAsset, "data_mode" | "source_status" | "location_status" | "location">;
 export function hasAuthorizedGasLocation(item: LocatedObject): boolean {
@@ -20,7 +20,7 @@ export function hasAuthorizedGasLocation(item: LocatedObject): boolean {
     && Number.isFinite(point.latitude) && Math.abs(point.latitude) <= 90;
 }
 export function gasLocationReason(item: LocatedObject): string {
-  if (item.data_mode !== "real_authorized" || item.source_status !== "authorized") return "没有经授权的真实 GIS 点位；合成示意坐标不能用于地图定位。";
+  if (item.data_mode !== "real_authorized" || item.source_status !== "authorized") return "没有经授权的真实 GIS 点位；未获授权的坐标不能用于地图定位。";
   if (!hasAuthorizedGasLocation(item)) return "坐标缺失、无效或未获授权，地图定位已禁用。";
   return "接口提供了合法授权坐标，但当前未接入 GIS 定位能力，定位仍不可用。";
 }

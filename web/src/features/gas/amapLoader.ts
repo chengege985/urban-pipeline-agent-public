@@ -7,14 +7,18 @@ export interface ControlledAmapConfig {
   key: string | null;
   version: string;
   serviceHost: string | null;
+  securityJsCode?: string | null;
   source: "runtime" | "env" | "unconfigured";
   reason: string;
+  cqSatellite?: string;
 }
 
 export interface AmapGlobalConfig {
   key?: string;
   version?: string;
   serviceHost?: string;
+  securityJsCode?: string;
+  cqSatellite?: string;
 }
 
 export interface GasGisAssetFeature {
@@ -37,15 +41,27 @@ export interface GasGisLayerInterface {
   destroy(): void;
 }
 
+export type AmapLayer = {
+  show(): void;
+  hide(): void;
+  setMap(map: unknown): void;
+};
+
 declare global {
   interface Window {
     __WPN_AMAP_CONFIG__?: AmapGlobalConfig;
-    _AMapSecurityConfig?: { serviceHost?: string };
+    _AMapSecurityConfig?: { serviceHost?: string; securityJsCode?: string };
     AMap?: {
       Map: new (container: HTMLElement, options: Record<string, unknown>) => {
         setCenter(center: [number, number]): void;
         setZoom(zoom: number): void;
         setZoomAndCenter(zoom: number, center: [number, number]): void;
+        getZoom(): number;
+        getSize(): { width: number; height: number };
+        getBounds(): { getSouthWest(): { lng: number; lat: number }; getNorthEast(): { lng: number; lat: number } };
+        lngLatToContainer(point: [number, number]): { x: number; y: number };
+        on(event: string, listener: () => void): void;
+        off(event: string, listener: () => void): void;
         setMapStyle(style: string): void;
         setFitView(overlays: unknown[], immediately?: boolean, avoid?: number[], maxZoom?: number): void;
         zoomIn(): void;
@@ -60,6 +76,12 @@ declare global {
       Polygon?: new (options: Record<string, unknown>) => unknown;
       Polyline?: new (options: Record<string, unknown>) => unknown;
       Marker?: new (options: Record<string, unknown>) => unknown;
+      CustomLayer?: new (canvas: HTMLCanvasElement, options: Record<string, unknown>) => { render: () => void };
+      TileLayer?: {
+        new (options?: Record<string, unknown>): AmapLayer;
+        Satellite: new (options?: Record<string, unknown>) => AmapLayer;
+        RoadNet: new (options?: Record<string, unknown>) => AmapLayer;
+      };
     };
   }
 }
@@ -95,6 +117,7 @@ export function readControlledAmapConfig(
   const rawKey = runtimeKey || envKey;
   const version = runtime?.version?.trim() || env.VITE_AMAP_VERSION?.trim() || "2.0";
   const serviceHost = normalizeControlledServiceHost(runtime?.serviceHost ?? env.VITE_AMAP_SERVICE_HOST);
+  const securityJsCode = (runtime?.securityJsCode?.trim() || env.VITE_AMAP_SECURITY_CODE?.trim() || null);
 
   if (!rawKey || !VALID_KEY_PATTERN.test(rawKey)) {
     return {
@@ -111,10 +134,14 @@ export function readControlledAmapConfig(
     key: rawKey,
     version,
     serviceHost,
+    ...(securityJsCode ? { securityJsCode } : {}),
+    ...(runtime?.cqSatellite === "/_AMapService/cq-satellite/" ? { cqSatellite: runtime.cqSatellite } : {}),
     source: runtimeKey ? "runtime" : "env",
     reason: serviceHost
       ? "高德 Key 仅用于受控运行时加载，经受控服务端代理（serviceHost）转发安全参数；客户端不含 Security JS Code。"
-      : "高德 Key 仅用于受控运行时加载；Security JS Code 不进入浏览器构建，设施坐标仍受接口授权边界门禁。",
+      : securityJsCode
+        ? "高德 Key 与安全码由本地运行时注入，仅在本机回环页面生效；设施坐标仍受接口授权边界门禁。"
+        : "高德 Key 仅用于受控运行时加载；Security JS Code 不进入浏览器构建，设施坐标仍受接口授权边界门禁。",
   };
 }
 
@@ -186,6 +213,8 @@ export function loadAmapSdk(config: ControlledAmapConfig, timeoutMs = 15000): Pr
   }
   if (config.serviceHost) {
     window._AMapSecurityConfig = { serviceHost: new URL(config.serviceHost, window.location.origin).href };
+  } else if (config.securityJsCode) {
+    window._AMapSecurityConfig = { securityJsCode: config.securityJsCode };
   }
   if (window.AMap) {
     return Promise.resolve(window.AMap);

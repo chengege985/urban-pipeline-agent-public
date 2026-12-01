@@ -1,0 +1,111 @@
+.gas-micro-workspace {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 580px;
+}
+.gas-micro-workspace .gas-window-topology { flex: 1 1 auto; min-width: 0; }
+.gas-micro-workspace .gas-gis-canvas { --micro-panel-width: 324px; }
+.gas-micro-workspace .gas-gis-toolbar { justify-content: space-between; }
+.gas-cockpit-unified .gas-micro-workspace .gas-amap-host,
+.gas-cockpit-unified .gas-micro-workspace .gas-micro-diagram {
+  position: absolute;
+  inset: 0 var(--micro-panel-width) 0 0;
+  width: calc(100% - var(--micro-panel-width));
+  height: 100%;
+}
+.gas-micro-diagram {
+  background: radial-gradient(ellipse at 48% 52%, #193d50 0%, #0b1d2a 68%);
+}
+.gas-micro-svg-feature, .gas-micro-map-node { cursor: pointer; }
+.gas-micro-map-node {
+  display: block;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  border: 2px solid #153043;
+  border-radius: 50%;
+}
+.gas-micro-map-node[data-role="load"] { width: 14px; height: 14px; }
+.gas-micro-map-node[data-role="source"] { width: 17px; height: 17px; border-radius: 3px; }
+.gas-micro-map-key {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 12px;
+  display: grid;
+  gap: 7px;
+  max-width: calc(100% - var(--micro-panel-width) - 24px);
+  padding: 8px 10px;
+  background: var(--gas-surface-0, #0b1d2a);
+  color: var(--gas-text, #e9f5fa);
+  border: 1px solid var(--gas-border, #2d4e60);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.gas-micro-map-key strong { display: block; font-size: 15px; }
+.gas-micro-key-legend, .gas-micro-zoom { display: flex; flex-wrap: wrap; gap: 7px; }
+.gas-micro-key-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: #9cf587;
+}
+.gas-micro-key-legend span:nth-child(2)::before { background: #3de4e6; }
+.gas-micro-key-legend span:nth-child(3)::before { background: #8998af; }
+.gas-micro-panel {
+  box-sizing: border-box;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--micro-panel-width);
+  z-index: 3;
+  overflow: auto;
+  padding: 14px;
+  color: var(--gas-text, #e9f5fa);
+  background: var(--gas-surface-0, #0b1d2a);
+  border-left: 1px solid var(--gas-border, #2d4e60);
+}
+.gas-micro-panel h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 9px; font-size: 15px; }
+.gas-micro-panel h3 span { font-size: 12px; font-weight: 500; }
+.gas-micro-network-summary { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 13px; }
+.gas-micro-network-summary strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.gas-micro-select { display: grid; gap: 5px; }
+.gas-micro-select select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  color: inherit;
+  background: var(--gas-surface-1, #142b3e);
+  border: 1px solid var(--gas-border, #2d4e60);
+  border-radius: 5px;
+}
+.gas-micro-object, .gas-micro-drill { margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--gas-border, #2d4e60); }
+.gas-micro-fields { margin: 0; }
+.gas-micro-fields div { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 3px 0; }
+.gas-micro-fields dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.gas-micro-risk { margin-top: 8px; }
+.gas-micro-risk summary { cursor: pointer; }
+.gas-micro-panel p { margin: 7px 0 0; line-height: 1.5; font-size: 12px; }
+.gas-micro-buttons { display: flex; flex-wrap: wrap; gap: 7px; }
+.gas-micro-buttons button, .gas-micro-zoom button, .gas-micro-panel > button {
+  color: inherit;
+  border: 1px solid var(--gas-border, #2d4e60);
+  background: var(--gas-surface-1, #142b3e);
+  padding: 4px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.gas-micro-buttons button:disabled { cursor: default; opacity: .5; }
+.gas-micro-drill-result { display: grid; gap: 2px; margin-top: 8px; }
+.gas-micro-affected { font-variant-numeric: tabular-nums; }
+@media (max-width: 960px) {
+  .gas-micro-workspace { flex: none; }
+  .gas-cockpit-unified.gas-workbench .gas-micro-workspace .gas-window-topology { height: auto; }
+  .gas-cockpit-unified .gas-micro-workspace .gas-gis-canvas { --micro-panel-width: 0px; min-height: 350px; padding: 0; overflow: hidden; }
+  .gas-cockpit-unified .gas-micro-workspace .gas-amap-host,
+  .gas-cockpit-unified .gas-micro-workspace .gas-micro-diagram { height: 350px; }
+  .gas-micro-panel { position: relative; width: 100%; margin-top: 350px; border-left: 0; border-top: 1px solid var(--gas-border, #2d4e60); }
+}

@@ -12,15 +12,16 @@
 
 ## 运行条件及准备
 
-本次使用 Windows 控制器、179 Linux Python 环境。需要已配置的 SSH 公钥认证，不在文件中填写凭据。控制器项目根目录需有 `frontend/node_modules` 中的 `esbuild`、`react`、`react-dom`、`playwright`，以及已安装的 Chromium。实际版本见本次证据；没有依赖时先按项目锁文件准备环境，不把安装过程混入受测运行。
+当前复跑使用 Windows 控制器和唯一工程服务器 53 的 Linux Python 环境，默认连接 `root@172.30.60.53`、SSH 端口 `1024`。需要已配置的 SSH 公钥认证，不在文件中填写凭据。控制器项目根目录需有 `frontend/node_modules` 中的 `esbuild`、`react`、`react-dom`、`playwright`，以及已安装的 Chromium。实际版本见本次证据；没有依赖时先按项目锁文件准备环境，不把安装过程混入受测运行。
 
-1. 在179的工程根目录核对本次证据中的70个后端源码 SHA、20个 Agent 冻结 SHA，以及前端123个文件 SHA。版本不同须作为新基线记录。
+1. 在 53 的工程根目录核对本次证据中的70个后端源码 SHA、20个 Agent 冻结 SHA，以及前端123个文件 SHA。版本不同须作为新基线记录，不得把旧 179 的哈希当作当前版本。
 2. 用 `Path('/tmp') / ('codex-m1b-' + uuid.uuid4().hex)` 生成隔离路径，执行 `mkdir(mode=0o700)` 创建；目录名应匹配 `/tmp/codex-m1b-[a-z0-9]+`。将工程 `src/`、`configs/`、`data/synthetic/` 复制到其 `engine/` 下，排除 `__pycache__`、`.env*`、数据库和非合成数据。创建 `static/`，将本目录的 `server.py` 放到临时目录根部。
-3. 在 Windows 工作区创建独立临时目录，例如 `.tmp_m1b`。将受测前端源文件副本放在 `.tmp_m1b/frontend_copy/web/`。本次已保存的前端副本位于179工程 `experiments/snapshots/m1b_01_frontend_pre_20261103/working_frontend.tar.gz`；解压后应存在 `web/src/providers/platformProvider.ts` 及其依赖。不要用旧 RC 源码替代未提交 Provider。
+3. 在 Windows 工作区创建独立临时目录，例如 `.tmp_m1b`。将受测前端源文件副本放在 `.tmp_m1b/frontend_copy/web/`。早期前端副本位于旧 179 工程 `experiments/snapshots/m1b_01_frontend_pre_20261103/working_frontend.tar.gz`，只作历史对照；当前复跑必须使用已审阅的当前源码，不要用旧 RC 源码替代未提交 Provider。
 4. 从 Windows 项目根目录运行（替换远端临时目录）：
 
 ```powershell
-$env:M1B_SSH = '172.30.60.179'
+$env:M1B_SSH = 'root@172.30.60.53'
+$env:M1B_SSH_PORT = '1024'
 # 可选：$env:M1B_BROWSER = '已安装的chrome.exe绝对路径'
 node tests/integration/m1b_01/run.mjs .tmp_m1b /tmp/codex-m1b-实际目录后缀
 ```

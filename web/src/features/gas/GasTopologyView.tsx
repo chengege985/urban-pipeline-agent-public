@@ -45,9 +45,9 @@ function fitSpatial(points: Point[], mode: SpatialMode) {
 }
 
 const spatialCopy: Record<SpatialMode, string> = {
-  "2d": "平面 · 虚线只是示意，不代表真实气流",
+  "2d": "平面 · 虚线表示管段，不代表真实气流",
   "2.5d": "沙盘 · 节点立了起来",
-  "3d": "立体 · 示意高度更高",
+  "3d": "立体 · 高度抬升显示",
 };
 
 export function GasTopologyView({ drill, comparison, highlighted = "after" }: {
@@ -143,7 +143,7 @@ export function GasTopologyView({ drill, comparison, highlighted = "after" }: {
     const matrix = event.currentTarget.getScreenCTM();
     return matrix ? new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()) : { x: event.clientX, y: event.clientY };
   };
-  if (c.route.gasMap === "gis") return <GasGisView />;
+  if (c.route.gasMap === "gis" || c.route.cqScope) return <GasGisView />;
   return <div className="gas-topology-shell" data-testid="gas-topology-view" data-case-id={value?.case_id ?? "unknown"}>
     <div className="gas-map-toolbar"><span className="gas-map-toolbar-title">{value ? `${value.counts.nodes} 拓扑节点 / ${value.counts.pipes} 管段` : "拓扑数据尚未就绪"}<span className={`gas-mode-pill is-${c.mode}`}>{({ overview: "全网总览", risk: "风险聚焦 · 模型未接入", emergency: "隔离与图影响视角" })[c.mode]}</span></span>
       <span className="gas-map-toolbar-actions"><button type="button" aria-label="放大合成拓扑" onClick={() => setViewport((current) => zoomGasViewport(current, 1.15))} disabled={!value}>＋</button>
@@ -169,9 +169,9 @@ export function GasTopologyView({ drill, comparison, highlighted = "after" }: {
     </div>}
     <div className="gas-map-canvas" data-testid="gas-central-view">
       <div className={"gas-spatial-stage is-" + spatialMode.replace(".", "_")} data-spatial-mode={spatialMode} data-testid="gas-synthetic-spatial-stage">
-        <span className="gas-spatial-demo-badge" role="status">模拟管网 · {spatialCopy[spatialMode]}</span>
+        <span className="gas-spatial-demo-badge" role="status">管网拓扑 · {spatialCopy[spatialMode]}</span>
       {c.caseView.status === "loading" ? <div className="gas-map-state" role="status">正在读取同一份GAS-M0案例…</div> : null}
-      {c.caseView.error ? <div className="gas-map-state"><GasReadError error={c.caseView.error} retry={c.caseView.retry} label="重试合成拓扑" /></div> : null}
+      {c.caseView.error ? <div className="gas-map-state"><GasReadError error={c.caseView.error} retry={c.caseView.retry} label="重试拓扑" /></div> : null}
       {value && spatial ? <svg ref={svg} viewBox="0 0 1000 640" role="img" aria-label="燃气合成管网拓扑图"
         onPointerDown={(event) => { const target = event.target as Element; if (target !== event.currentTarget && !target.classList.contains("gas-map-background")) return;
           const start = point(event); pan.current = { x: viewport.x, y: viewport.y, startX: start.x, startY: start.y }; event.currentTarget.setPointerCapture(event.pointerId); }}
@@ -233,7 +233,7 @@ export function GasTopologyView({ drill, comparison, highlighted = "after" }: {
     </div>
     <div className="gas-map-bottombar"><div className="gas-layer-toggles" aria-label="拓扑图层">{(["edges", "nodes", "impact", "labels"] as const).map((layer) => <label key={layer}><input type="checkbox" checked={c.layers[layer]} onChange={() => c.toggleLayer(layer)} />{({ edges: "管段", nodes: "节点", impact: "图不可达覆盖", labels: "关键标签" })[layer]}</label>)}</div>
       <p className="gas-map-selection" role="status" data-testid="gas-map-selection">
-        当前高亮 {c.mapping.edgeIds.length} 条管段、{c.mapping.nodeIds.length} 个节点。{c.mapping.unmappedIds.length ? `${c.mapping.unmappedIds.length} 项无拓扑映射。` : "仅为合成拓扑定位。"}
+        当前高亮 {c.mapping.edgeIds.length} 条管段、{c.mapping.nodeIds.length} 个节点。{c.mapping.unmappedIds.length ? `${c.mapping.unmappedIds.length} 项无拓扑映射。` : "仅为拓扑定位。"}
         {c.asset.data && c.event.data ? " 浅色轮廓标记同一事件的其他关联对象。" : null}
       </p></div>
   </div>;

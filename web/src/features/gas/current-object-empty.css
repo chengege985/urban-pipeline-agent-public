@@ -1,0 +1,49 @@
+.co-panel { display: grid; gap: 9px; align-content: start; }
+.co-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.co-head strong { font-size: 15px; color: var(--gas-ink-1); }
+.co-link { background: none; border: none; padding: 0; color: var(--gas-brand-strong); cursor: pointer; font-size: 12px; }
+.co-pill { justify-self: start; background: var(--gas-surface-2); color: var(--gas-ink-1);
+  border: 1px solid var(--gas-border-strong); border-radius: 6px; padding: 5px 14px; cursor: default; }
+.co-follow { margin: 0; color: var(--gas-ink-2); font-size: 12px; }
+.co-section { margin: 4px 0 0; font-size: 14px; color: var(--gas-ink-1); }
+.co-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.co-stat { display: grid; gap: 6px; justify-items: center; text-align: center;
+  background: var(--gas-surface-1); border: 1px solid var(--gas-border); border-radius: 7px; padding: 9px 4px; }
+.co-stat span { color: var(--gas-ink-2); font-size: 11px; line-height: 1.3; }
+.co-stat strong { color: var(--gas-ink-1); font-size: 17px; font-variant-numeric: tabular-nums; }
+.co-note { margin: 0; padding-left: 9px; border-left: 2px solid var(--gas-warn); color: var(--gas-ink-2); font-size: 12px; line-height: 1.5; }
+.co-registration summary, .co-trend summary { cursor: pointer; color: var(--gas-brand-strong); font-size: 13px; }
+.co-muted { color: var(--gas-ink-2); font-size: 12px; margin: 6px 0 0; }
+.co-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.co-actions button:last-child { grid-column: 1 / -1; }
+.co-actions button { background: var(--gas-surface-1); color: var(--gas-text);
+  border: 1px solid var(--gas-border); border-radius: 6px; padding: 7px 6px; font-size: 12px; cursor: pointer; }
+.co-actions button:hover { border-color: var(--gas-brand); }
+.co-trend { border-top: 1px solid var(--gas-border); padding-top: 8px; }
+.co-anchor-note { margin: 0; background: var(--gas-brand-soft); border: 1px solid var(--gas-border);
+  border-radius: 6px; padding: 7px 9px; color: var(--gas-ink-2); font-size: 11.5px; line-height: 1.5; }
+.co-guidance { display: grid; gap: 8px; justify-items: center; text-align: center; padding: 16px 8px 4px; }
+.co-guidance strong { color: var(--gas-ink-1); font-size: 14px; }
+.co-guidance p { margin: 0; color: var(--gas-ink-2); font-size: 12px; line-height: 1.6; max-width: 22em; }
+.co-empty-icon { inline-size: 42px; block-size: 42px; border: 1px solid var(--gas-border-strong);
+  background: var(--gas-brand-soft); border-radius: 12px; display: grid; place-items: center; }
+.co-empty-icon i { inline-size: 16px; block-size: 16px; border: 2px solid var(--gas-brand-strong);
+  border-radius: 50%; box-shadow: 0 0 0 4px var(--gas-surface-1); }
+.co-scope-list, .co-pressure-list, .co-source-list { list-style: none; margin: 7px 0 0; padding: 0; display: grid; gap: 6px; }
+.co-scope-list li, .co-source-list li { display: grid; gap: 2px; }
+.co-scope-list li strong, .co-source-list li strong { color: var(--gas-ink-1); font-size: 12.5px; }
+.co-scope-list li span, .co-source-list li span { color: var(--gas-ink-2); font-size: 11px; }
+.co-pressure-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: var(--gas-surface-1); border: 1px solid var(--gas-border); border-radius: 6px; padding: 6px 8px; }
+.co-pressure-list li.co-pressure-warn { border-color: var(--gas-warn); }
+.co-pressure-list li span { color: var(--gas-ink-1); font-size: 11.5px; }
+.co-pressure-list li strong { color: var(--gas-warn); font-size: 12px; font-variant-numeric: tabular-nums; }
+.co-ready-list { list-style: none; margin: 7px 0 0; padding: 0; display: grid; gap: 6px; }
+.co-ready-list li div { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: var(--gas-surface-1); border: 1px solid var(--gas-border); border-radius: 6px; padding: 6px 9px; }
+.co-ready-list li strong { color: var(--gas-ink-1); font-size: 12px; }
+.co-ready-list li span { color: var(--gas-brand-strong); font-size: 12px; font-variant-numeric: tabular-nums; }
+.co-roadmap { list-style: none; margin: 7px 0 0; padding: 0; display: grid; gap: 5px; }
+.co-roadmap li { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  color: var(--gas-ink-2); font-size: 11.5px; padding: 4px 2px; border-bottom: 1px solid var(--gas-border); }
+.co-roadmap li span { color: var(--gas-ink-2); font-size: 11px; }

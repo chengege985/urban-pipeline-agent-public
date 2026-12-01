@@ -6,11 +6,25 @@ import type { GasCaseResponse } from "../features/gas/types";
 import { DEFAULT_VIEWPORT, fitGasMapping, GAS_WINDOWS, gasTimelineReducer, INITIAL_GAS_TIMELINE, mapGasAssets, PRIMARY_GAS_WINDOWS, UNAVAILABLE_GAS_CAPABILITIES, zoomGasViewport } from "../features/gas/cockpitModel";
 import { gasEngineeringPath, parseGasEngineeringRoute, parseGasHash, PROJECT_GAS_MAP } from "../shared/routing/gasRoutes";
 import { parseRoute, routeForEdition } from "../hooks/useHashRoute";
+import { GasSurface } from "../app/GasSurface";
 import { GasCockpitProvider, useGasCockpit } from "../features/gas/GasCockpitProvider";
 import { GasAssistantPanel, GasRiskPanel } from "../features/gas/GasInspector";
 import { currentGasRead, type GasReadState } from "../features/gas/useGasRead";
 import type { GasAsset } from "../features/gas/contracts";
 const value = fixtureJson as unknown as GasCaseResponse;
+
+it("opens the micro pilot only from the Yuzhong GIS map", () => {
+  const hash = "#/gas?map=gis&district=500103&micro=1";
+  const pilot = parseGasHash(hash, PROJECT_GAS_MAP);
+  expect(pilot.gasMicroPilot).toBe(true);
+  const html = renderToStaticMarkup(createElement(GasSurface, { route: { ...pilot, view: "gas" }, navigate() {} }));
+  expect(html).toContain('data-page="micro"');
+  expect(html).toContain("返回渝中区地图");
+  expect(gasEngineeringPath(pilot, PROJECT_GAS_MAP)).toBe(hash.slice(1));
+  expect(parseGasHash(hash.replace("500103", "500105"), PROJECT_GAS_MAP).gasMicroPilot).toBeUndefined();
+  expect(parseGasHash(hash.replace("map=gis", "map=topology"), PROJECT_GAS_MAP).gasMicroPilot).toBeUndefined();
+  expect(parseGasHash(hash + "&topic=monitoring", PROJECT_GAS_MAP).gasMicroPilot).toBeUndefined();
+});
 
 describe("original cockpit registry and legal readiness", () => {
   it("preserves all eleven windows without spreading them all across the default screen", () => {
