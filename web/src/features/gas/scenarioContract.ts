@@ -11,6 +11,7 @@ const string = (value: unknown): value is string => typeof value === "string";
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(string);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const digest = (value: unknown) => string(value) && /^[a-f0-9]{64}$/.test(value);
+const allowedModel = (value: unknown) => value === "Qwen3.8-27B" || value === "Qwen3.6-35B-A3B";
 const fault = (value: unknown) => value === "synthetic_edge_exclusion" || value === "synthetic_dual_source_split";
 const statuses = ["draft", "analyzed", "rolled_back"];
 
@@ -74,7 +75,7 @@ export function groundedAnswer(value: Record<string, unknown>) {
     && string(value.answer) && value.answer.split("\n").every(line => (value.facts as string[]).includes(line))
     && count(value.model_calls) && (value.model_error === null || string(value.model_error))
     && ((value.explanation_source === "backend_facts" && value.model_id === null)
-      || (value.explanation_source === "qwen_evidence_selection" && value.model_id === "Qwen3.8-27B" && value.model_calls > 0));
+      || (value.explanation_source === "qwen_evidence_selection" && allowedModel(value.model_id) && value.model_calls > 0));
 }
 
 export function gasScenarioExplanation(value: unknown, scenario: GasSyntheticScenario): value is GasScenarioExplanation {

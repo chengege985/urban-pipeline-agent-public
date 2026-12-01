@@ -106,3 +106,27 @@ def test_gas_agent_rejects_unknown_explicit_objects_without_enumeration(monkeypa
             json={"question": "查询资产", "asset_id": "not-authorized-or-known"},
         )
     assert response.status_code == 404
+
+
+def test_public_tools_degrade_to_unavailable_when_corpus_root_is_missing(monkeypatch):
+    """缺 GAS_PUBLIC_DATA_ROOT 时必须返回 unavailable，而不是把 RuntimeError 暴露成 500。"""
+    monkeypatch.delenv("GAS_PUBLIC_DATA_ROOT", raising=False)
+    principal = {
+        "reader": {"actor_id": "reader", "scope": "internal", "modes": ["synthetic"],
+                    "datasets": [DATASET], "corpora": ["gas-public-20261124"], "permissions": []},
+    }
+    monkeypatch.setenv("WATER_PRINCIPALS", json.dumps(principal))
+    monkeypatch.setenv("WATER_RUNTIME_MODE", "controlled")
+    with TestClient(create_gas_app(include_bff=False)) as client:
+        headers = {"X-Water-Token": "reader"}
+        for question, intent in [
+            ("GasLib 公开燃气网络基准的数据质量如何", "gaslib_quality_query"),
+                ("查询 PHMSA 历史燃气事故中与腐蚀相关的案例", "phmsa_similar_query"),
+        ]:
+            response = client.get("/api/v1/gas/engineering/agent/ask", headers=headers, params={"q": question})
+            assert response.status_code == 200, (question, response.text)
+            body = response.json()
+            assert body["status"] == "unavailable"
+            assert body["intent"] == intent
+            assert body["tools"] and body["tools"][0]["status"] == "unavailable"
+            assert body["model_calls"] == 0

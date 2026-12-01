@@ -26,10 +26,10 @@
 
 ```bash
 export PYTHONPATH=.
-python -B -m src.gas_application.pilot_cli template /nix/pilot-template --dataset syn-gas-pilot-template --version v1 --mode synthetic
+python -B -m src.gas_application.pilot_cli template /root/.wpn-runtime/pilot-template --dataset syn-gas-pilot-template --version v1 --mode synthetic
 python -B -m src.gas_application.pilot_cli preview tests/fixtures/gas_pilot_synthetic
-install -d -m 700 /nix/wpn-pilot-verification
-python -B -m src.gas_application.pilot_cli ingest tests/fixtures/gas_pilot_synthetic --store /nix/wpn-pilot-verification
+install -d -m 700 /root/.wpn-runtime/gas-pilot-verification
+python -B -m src.gas_application.pilot_cli ingest tests/fixtures/gas_pilot_synthetic --store /root/.wpn-runtime/gas-pilot-verification
 ```
 
 模板生成当前合同的标准表头和清单。填表或修改源文件后重算文件摘要再预览。预览回执列出原生列、映射、可用关系覆盖、结构错误和质量缺项。原记录号、表或工作表、行号、来源版本、文件 SHA 均随规范化记录保留。结构错误拒收整版并可在隔离库登记拒收回执。存在可疑/缺失读数或选填表缺项的有效包可标记为 `partial`。同版本同摘要可重复提交，内容变化须采用新版本。浏览接口只读，导入是离线操作。

@@ -61,11 +61,11 @@ function evidenceRefs(answer: ToolAnswer): string[] {
 
 function modelLabel(answer: ToolAnswer): string {
   if (answer.kind === "topic") return answer.answer.explanation_source === "qwen_evidence_selection"
-    ? answer.answer.model_id || "Qwen3.8-27B" : "确定性证据 · 规则回答";
+    ? answer.answer.model_id || "模型身份未标" : "确定性证据 · 规则回答";
   if (answer.kind === "agent") return answer.answer.model_status === "ready"
-    ? answer.answer.model_id || "Qwen3.8-27B" : "确定性工具 · 规则降级";
+    ? answer.answer.model_id || "模型身份未标" : "确定性工具 · 规则降级";
   return answer.answer.explanation_source === "qwen_evidence_selection"
-    ? answer.answer.model_id || "Qwen3.8-27B" : "确定性证据 · 规则回答";
+    ? answer.answer.model_id || "模型身份未标" : "确定性证据 · 规则回答";
 }
 
 function scenarioIdentity(scenario?: GasSyntheticScenario, comparison?: GasDrillComparison) {

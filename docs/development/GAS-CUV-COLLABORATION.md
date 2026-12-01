@@ -20,4 +20,4 @@
 
 ## 启动当前源码
 
-完成项目版构建后，在私有 129 运行目录启动合成协同演示。设置 WPN_GAS_CUV_COLLABORATION_DEMO=1 后使用 scripts/start_gas_demo.sh，运行 bash scripts/gas_demo.sh operator-credentials 在交互终端取得操作登录。普通登录仍提供已授权只读查询。
+完成项目版构建后，在 53 的私有运行目录启动合成协同演示。设置 WPN_GAS_CUV_COLLABORATION_DEMO=1 后使用 scripts/start_gas_demo.sh，运行 bash scripts/gas_demo.sh operator-credentials 在交互终端取得操作登录。普通登录仍提供已授权只读查询。

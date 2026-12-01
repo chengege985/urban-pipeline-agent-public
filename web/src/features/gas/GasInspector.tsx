@@ -76,7 +76,7 @@ export function GasRiskPanel() {
     <div className="gas-district-summary-slot" data-testid="gas-district-summary-slot">
       <h4>区县资产与告警汇总</h4>
       <dl className="gas-fields">
-        <div><dt>区县 GIS 接口</dt><dd>{districtSummary.backendStatus}（已返回 {districtSummary.backendTotal} / 38 区县）</dd></div>
+        <div><dt>区县 GIS 接口</dt><dd>{districtSummary.backendStatus}（已返回 {districtSummary.backendTotal} / 37 区县）</dd></div>
         <div><dt>已映射区县事件</dt><dd>{districtSummary.mappedEventCount} / {(c.events.data?.items ?? []).length}</dd></div>
         <div><dt>已映射区县资产</dt><dd>{districtSummary.mappedAssetCount} / {districtSummary.totalAssetsKnown ?? "—"}</dd></div>
       </dl>

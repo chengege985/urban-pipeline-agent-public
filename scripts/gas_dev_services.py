@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 import runpy
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -25,6 +26,7 @@ READ_AGENT_PATHS = {
     "/api/v1/gas/engineering/agent/query",
     "/api/v1/gas/engineering/data-m2/agent/query",
     "/api/v1/gas/engineering/data-m2/topic-query",
+    "/api/v1/gas/engineering/knowledge/query",
 }
 PILOT_QUERY_PATH = re.compile(
     r"/api/v1/gas/engineering/pilot/datasets/syn-gas-pilot-[A-Za-z0-9_.-]+/versions/"
@@ -51,14 +53,29 @@ def parent_guard():
 def read_config(root: Path):
     return json.loads((root/"config.json").read_text())
 
+def source_revisions(repo: Path) -> tuple[str | None, str | None]:
+    """Best-effort git identity for /runtime-identity; never blocks startup."""
+    def revision(arg: str) -> str | None:
+        try:
+            return subprocess.check_output(
+                ["git", "-C", str(repo), "rev-parse", arg], text=True, stderr=subprocess.DEVNULL
+            ).strip().lower() or None
+        except (OSError, subprocess.SubprocessError):
+            return None
+    commit = revision("HEAD")
+    return commit, revision("HEAD^{tree}") if commit else None
+
 def model(root: Path, cfg: dict):
     os.environ.update(HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1")
     tensor_parallel = "1" if cfg.get("model_ppu") is not None else "2"
+    model_id = cfg.get("model_id", "Qwen3.8-27B")
     sys.argv=["sglang.launch_server","--model-path",cfg["model_dir"],"--host","127.0.0.1",
-        "--port",str(cfg["model_port"]),"--tp-size",tensor_parallel,"--dtype","bfloat16","--context-length","8192",
-        "--mem-fraction-static","0.65","--max-running-requests","2","--served-model-name","Qwen3.8-27B",
-        "--tool-call-parser","qwen3_coder","--cuda-graph-backend-prefill","disabled",
-        "--cuda-graph-backend-decode","disabled","--api-key",(root/"model.token").read_text().strip()]
+        "--port",str(cfg["model_port"]),"--tp-size",tensor_parallel,"--device","cuda",
+        "--dtype","bfloat16","--context-length","8192","--mem-fraction-static","0.65",
+        "--max-running-requests","2","--served-model-name",model_id,
+        "--reasoning-parser","qwen3","--tool-call-parser","qwen3_coder","--trust-remote-code",
+        "--cuda-graph-backend-prefill","disabled","--cuda-graph-backend-decode","disabled",
+        "--api-key",(root/"model.token").read_text().strip()]
     runpy.run_module("sglang.launch_server",run_name="__main__")
 
 def gateway(root: Path,cfg: dict):
@@ -66,6 +83,7 @@ def gateway(root: Path,cfg: dict):
         LOCAL_GATEWAY_CONFIG=str(root/"gateway-config"),LOCAL_GATEWAY_BACKUP=str(root/"gateway-backups"),
         LOCAL_GATEWAY_LEGACY_BACKUP=str(root/"no-legacy"),LOCAL_GATEWAY_GLOBAL_CONCURRENCY="2",
         LOCAL_GATEWAY_UPSTREAM=f"http://127.0.0.1:{cfg['model_port']}",
+        LOCAL_GATEWAY_MODEL=cfg.get("model_id", "Qwen3.8-27B"),
         LOCAL_GATEWAY_UPSTREAM_TOKEN=(root/"model.token").read_text().strip(),
         LOCAL_GATEWAY_ADMIN_TOKEN=(root/"admin.token").read_text().strip())
     sys.path.insert(0,cfg["gateway_repo"])
@@ -76,12 +94,18 @@ def gateway(root: Path,cfg: dict):
 def services(root: Path,cfg: dict):
     import httpx
     import uvicorn
+    commit, tree = source_revisions(Path(cfg["repo"]))
+    if commit:
+        os.environ["WPN_SOURCE_COMMIT"] = commit
+    if tree:
+        os.environ["WPN_SOURCE_TREE"] = tree
     for name in tuple(os.environ):
         if name.startswith(("WATER_", "GAS_BFF_", "ALLOW_LOCAL_", "AGENT_", "GAS_AGENT_",
                             "GAS_DISPOSITION_", "GAS_CUV_COLLABORATION_")):
             del os.environ[name]
     disposition_demo = cfg.get("disposition_demo") is True
     cuv_collaboration_demo = cfg.get("cuv_collaboration_demo") is True
+    open_preview = cfg.get("open_preview") is True
     pilot_dataset = os.environ.get("GAS_PILOT_PREVIEW_DATASET", "")
     pilot_enabled = bool(os.environ.get("GAS_PILOT_STORE")) and bool(
         re.fullmatch(r"syn-gas-pilot-[A-Za-z0-9_.-]{1,114}", pilot_dataset)
@@ -102,13 +126,20 @@ def services(root: Path,cfg: dict):
         identity["platform_token"]: {
             "actor_id": identity["actor"], "scope": "internal",
             "modes": ["synthetic"], "datasets": datasets,
+            "corpora": ["gas-public-20261124"],
             **({"permissions": operator_permissions} if index == 1 else {}),
         }
         for index, identity in enumerate(identities)
     }
+    knowledge_root = Path(cfg["repo"]).parent / "data/gas_public_20261124/rag_workspace"
     os.environ.update(WATER_RUNTIME_MODE="controlled",WATER_TRUSTED_HOSTS="127.0.0.1,localhost",
         WATER_CORS_ORIGINS=f"http://127.0.0.1:{cfg['web_port']}",GAS_AGENT_MODEL_MODE="local_qwen" if cfg["model"]!="off" else "disabled",
+        GAS_AGENT_MODEL_ID=cfg.get("model_id", "Qwen3.8-27B"),
+        GAS_AGENT_MODEL_TIMEOUT=str(max(90, cfg.get("model_timeout", 30))),
         GAS_AGENT_GATEWAY_URL=f"http://127.0.0.1:{cfg['gateway_port']}",GAS_AGENT_GATEWAY_KEY_FILE=str(root/"gas-client.token"),
+        GAS_KNOWLEDGE_ROOT=str(knowledge_root),
+        GAS_KNOWLEDGE_MANIFEST=str(knowledge_root / "data/knowledge/manifest.json"),
+        GAS_PUBLIC_DATA_ROOT=str(Path(cfg["repo"]).parent / "data/gas_public_20261124"),
         WATER_PRINCIPALS=json.dumps(principals))
     scenario_dir = root / "scenario-audit"
     scenario_dir.mkdir(mode=0o700, exist_ok=True)
@@ -188,6 +219,12 @@ def services(root: Path,cfg: dict):
                 expected = b"Basic " + base64.b64encode(f"{identity['username']}:{identity['password']}".encode())
                 if hmac.compare_digest(supplied, expected) and identity["platform_token"] in principals:
                     token = identity["platform_token"]
+            if token is None and open_preview:
+                # Explicitly requested local demo: reaching the loopback port is enough
+                # for the read-only identity. The operator identity is never implied.
+                reader = access.get("platform_token")
+                if isinstance(reader, str) and reader in principals:
+                    token = reader
             if token is None:
                 self.send_response(401)
                 self.send_header("WWW-Authenticate", 'Basic realm="gas-local-development"')
@@ -220,7 +257,7 @@ def services(root: Path,cfg: dict):
                     self.reply(415,"JSON required");return
                 payload=self.rfile.read(size)
             try:
-                with httpx.Client(trust_env=False,follow_redirects=False,timeout=20) as client:
+                with httpx.Client(trust_env=False,follow_redirects=False,timeout=90) as client:
                     response=client.request(self.command,f"http://127.0.0.1:{cfg['api_port']}"+self.path,
                         headers={"X-Water-Token":token,"X-Water-Client":"gas-development","Content-Type":"application/json"},content=payload)
                 rid = response.headers.get("X-Request-ID", rid)
@@ -262,9 +299,12 @@ def services(root: Path,cfg: dict):
             timing = f'amap-http;desc="{result.status}"'
             if result.provider_code:
                 timing += f', amap-district;desc="{result.provider_code}"'
+            if result.from_cache:
+                timing += ', amap-cache;desc="hit"'
             self.send_body(result.status, result.body, result.content_type, rid, timing)
             print(json.dumps({"kind": "preview_amap_district", "request_id": rid, "adcode": params["keywords"],
                               "http": result.status, "provider_code": result.provider_code,
+                              "from_cache": result.from_cache,
                               "elapsed_ms": round((time.monotonic()-started)*1000, 2)}), flush=True)
 
         def serve_read_request(self):
@@ -273,6 +313,10 @@ def services(root: Path,cfg: dict):
                 return
             url = urlsplit(self.path)
             path = url.path
+            # 公网边缘只把 /api/ 转发到本机，前端静态资源经 /api/preview/ 前缀回源。
+            if path.startswith("/api/preview/"):
+                path = path[len("/api/preview"):]
+                self.path = path
             if path == DISTRICT_PATH:
                 self.proxy_amap_district(url.query)
                 return

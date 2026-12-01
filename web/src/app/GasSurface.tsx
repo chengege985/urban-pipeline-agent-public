@@ -9,6 +9,7 @@ export function GasSurface({ route, navigate }: { route: AppRoute; navigate(path
       gasEventId: route.gasEventId, gasAssetId: route.gasAssetId, gasObservation: route.gasObservation, assetPage: route.assetPage ?? 1,
       assetType: route.assetType, gasSection: route.gasSection ?? "events", gasRouteError: route.gasRouteError,
       gasEventKind: route.gasEventKind, gasEventState: route.gasEventState, gasMode: route.gasMode, gasLayout: route.gasLayout,
+      gasLayoutPinned: route.gasLayoutPinned, topic: route.topic,
       gasMap: route.gasMap, gasCatalogueOpen: route.gasCatalogueOpen, gasDistrictId: route.gasDistrictId, gasSubnetId: route.gasSubnetId,
     }} />
   </div>;

@@ -176,7 +176,7 @@ export function filterAuthorizedEventFeatures(events: readonly GasEvent[]): GasG
 
 let sdkPromise: Promise<NonNullable<Window["AMap"]>> | null = null;
 
-export function loadAmapSdk(config: ControlledAmapConfig, timeoutMs = 8000): Promise<NonNullable<Window["AMap"]>> {
+export function loadAmapSdk(config: ControlledAmapConfig, timeoutMs = 15000): Promise<NonNullable<Window["AMap"]>> {
   if (!config.configured || !config.key) {
     return Promise.reject(new Error(config.reason));
   }
@@ -330,7 +330,7 @@ function lookupBoundary(sdk: AmapSdk, adcode: string, timeoutMs: number): Promis
   });
 }
 
-export function readAmapBoundary(sdk: AmapSdk, adcode: string, signal: AbortSignal, timeoutMs = 10000): Promise<BoundaryRings> {
+export function readAmapBoundary(sdk: AmapSdk, adcode: string, signal: AbortSignal, timeoutMs = 30000): Promise<BoundaryRings> {
   if (signal.aborted) return Promise.reject(new DOMException("Cancelled", "AbortError"));
   const cache = sessionBoundaries.get(sdk) ?? new Map<string, Promise<BoundaryRings>>();
   sessionBoundaries.set(sdk, cache);

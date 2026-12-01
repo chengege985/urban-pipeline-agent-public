@@ -95,6 +95,8 @@ class GasLibService:
         self.root = Path(configured).expanduser().resolve() if configured else None
 
     def _authorize(self, principal: Principal) -> None:
+        if principal.scope == "local":
+            return
         if not principal.authenticated:
             raise HTTPException(401, "未完成服务端身份认证")
         if principal.scope != "internal" or PUBLIC_CORPUS_ID not in principal.corpora:

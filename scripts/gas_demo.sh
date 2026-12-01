@@ -12,8 +12,8 @@ runtime="${WPN_GAS_DEMO_RUNTIME:-$default_runtime}"
 action="${1:-start}"
 if (( $# > 0 )); then shift; fi
 case "$action" in
-  start|status|stop|restart|doctor|credentials|operator-credentials) ;;
-  *) printf '用法：bash scripts/gas_demo.sh {start|status|stop|restart|doctor|credentials|operator-credentials} [--json]\n' >&2; exit 2 ;;
+  start|status|stop|restart|run|doctor|credentials|operator-credentials) ;;
+  *) printf '用法：bash scripts/gas_demo.sh {start|status|stop|restart|run|doctor|credentials|operator-credentials} [--json]\n' >&2; exit 2 ;;
 esac
 format=human
 if [[ ${1:-} == --json ]]; then format=json; shift; fi
@@ -31,14 +31,24 @@ fi
 run() {
   local repo="$workspace" command="$1"
   local -a flags=()
-  local workflow=0 model_wait=480
+  local workflow=0 model_wait=480 public=0 ttl_default=25
   if [[ $profile == gas-m0-workflow || $profile == gas-pilot-workflow ]]; then workflow=1; fi
   if [[ $profile == gas-pilot-workflow ]]; then model_wait=900; fi
-  if [[ ${WPN_GAS_DISPOSITION_DEMO:-$workflow} == 1 ]]; then
+  if [[ ${WPN_GAS_PUBLIC_DEMO:-0} == 1 ]]; then
+    # Public viewers reach the preview through the edge gateway; operator identities never leave loopback.
+    workflow=0; public=1; model_wait=900; ttl_default=180
+  fi
+  if [[ $public == 0 && ${WPN_GAS_DISPOSITION_DEMO:-$workflow} == 1 ]]; then
     flags+=(--disposition-demo)
   fi
-  if [[ ${WPN_GAS_CUV_COLLABORATION_DEMO:-$workflow} == 1 ]]; then
+  if [[ $public == 0 && ${WPN_GAS_CUV_COLLABORATION_DEMO:-$workflow} == 1 ]]; then
     flags+=(--cuv-collaboration-demo)
+  fi
+  if [[ ${WPN_GAS_DEMO_OPEN:-0} == 1 || $public == 1 ]]; then
+    flags+=(--open-preview)
+  fi
+  if [[ $public == 1 ]]; then
+    flags+=(--public-tunnel --frpc "${WPN_GAS_FRPC:-/nix/wpn-gas-frp/frpc}" --public-edge-port "${WPN_GAS_PUBLIC_EDGE_PORT:-8083}")
   fi
   if [[ $command == operator-credentials ]]; then
     command=credentials
@@ -57,9 +67,10 @@ run() {
   fi
   python3 "$repo/scripts/gas_dev.py" "$command" --runtime "$runtime" --python "$platform_python" "${flags[@]}" \
     --model "${WPN_GAS_DEMO_MODEL:-auto}" \
+    --model-id "${WPN_GAS_DEMO_MODEL_ID:-Qwen3.8-27B}" \
     --model-dir "${WPN_GAS_DEMO_MODEL_DIR:-/workdata/VLM/models/Qwen3.8-27B}" \
     --model-start-timeout "${WPN_GAS_DEMO_MODEL_WAIT:-$model_wait}" \
-    --ttl-minutes "${WPN_GAS_DEMO_TTL_MINUTES:-25}"
+    --ttl-minutes "${WPN_GAS_DEMO_TTL_MINUTES:-$ttl_default}"
 }
 if [[ "$action" == restart ]]; then
   run stop >/dev/null
@@ -91,11 +102,16 @@ if v.get("startup_error"):
 if v.get("stale_owned_pids"):
     print("检测到本任务残留进程，下次启动或停止时将清理。")
 if v.get("expires_at"):
-    print("自动停止时间：" + datetime.datetime.fromtimestamp(v["expires_at"]).astimezone().strftime("%H:%M:%S %Z"))
+    print("自动停止时间：" + datetime.datetime.fromtimestamp(v["expires_at"]).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"))
 if v["frontend"]=="running":
     print(v["url"])
 if act=="start":
-    print("浏览器要求登录时，运行 IDE 任务「查看燃气演示临时登录」。")
+    if v.get("open_preview"):
+        print("本机免登录已开启：能访问该回环端口的访问者均以查询身份进入，请勿转发给不可信网络。")
+    else:
+        print("浏览器要求登录时，运行 IDE 任务「查看燃气演示临时登录」。")
+    if v.get("public_tunnel"):
+        print("公网演示已开启：隧道 " + v.get("tunnel_status", "unknown") + "，观众入口 " + (v.get("public_url") or "未配置"))
     if v.get("disposition_demo"):
         print("合成处置已开启。操作身份请在交互终端运行 bash scripts/gas_demo.sh operator-credentials。")
     if v.get("cuv_collaboration_demo"):

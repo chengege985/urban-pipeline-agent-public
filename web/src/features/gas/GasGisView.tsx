@@ -177,11 +177,62 @@ export function GasGisView() {
       ...(c.gisLayers.authorizedAssets ? authorizedAssets : []),
       ...(c.gisLayers.authorizedEvents ? authorizedEvents : []),
     ];
-    const features = positions.map(({ gcj02 }) => new Marker({ position: [gcj02.lon, gcj02.lat] }));
+    type ClickableMarker = { on?: (event: string, callback: () => void) => void; off?: (event: string, callback: () => void) => void };
+    const handlers: Array<{ marker: unknown; handler: () => void }> = [];
+    const features = positions.map((feature) => {
+      const marker = new Marker({ position: [feature.gcj02.lon, feature.gcj02.lat] });
+      const handler = () => feature.kind === "asset"
+        ? c.locateAssetsOnMap({ view: "gis", assetId: feature.asset.asset_id })
+        : c.locateAssetsOnMap({ view: "gis", eventId: feature.event.event_id });
+      const clickable = marker as ClickableMarker;
+      clickable.on?.("click", handler);
+      handlers.push({ marker, handler });
+      return marker;
+    });
     if (!features.length) return;
     amap.map.add(features);
-    return () => { if (amap.alive) amap.map.remove(features); };
-  }, [amap, amapStatus, authorizedAssets, authorizedEvents, c.gisLayers.authorizedAssets, c.gisLayers.authorizedEvents]);
+    return () => {
+      for (const { marker, handler } of handlers) (marker as ClickableMarker).off?.("click", handler);
+      if (amap.alive) amap.map.remove(features);
+    };
+  }, [amap, amapStatus, authorizedAssets, authorizedEvents, c.gisLayers.authorizedAssets, c.gisLayers.authorizedEvents, c.locateAssetsOnMap]);
+
+  // 高德底图模式下也要保留区县点位：点击即可选中区县并打开右侧详情。
+  useEffect(() => {
+    if (!amap?.sdk.Marker || amapStatus !== "ready" || !c.gisLayers.adminRegions) return;
+    const Marker = amap.sdk.Marker;
+    type ClickableMarker = { on?: (event: string, callback: () => void) => void; off?: (event: string, callback: () => void) => void };
+    const handlers: Array<{ marker: unknown; handler: () => void }> = [];
+    const core = CHONGQING_DISTRICTS.filter((district) => district.zone === "主城核心区");
+    const coreLon = core.reduce((sum, item) => sum + item.refLon, 0) / Math.max(1, core.length);
+    const coreLat = core.reduce((sum, item) => sum + item.refLat, 0) / Math.max(1, core.length);
+    const clustered = zoneFilter === "all";
+    const districts = (clustered ? CHONGQING_DISTRICTS : CHONGQING_DISTRICTS.filter((district) => district.zone === zoneFilter))
+      .filter((district) => !(clustered && district.zone === "主城核心区" && district.district_id !== "500103"));
+    const markers = districts.map((district) => {
+      // 主城核心区在低缩放级别下参考点重叠，合并为一个可点击聚合点；
+      // 其余区县保持独立点位，点击直接选中对应区县。
+      const isCoreCluster = clustered && district.zone === "主城核心区";
+      const selected = isCoreCluster
+        ? core.some((item) => item.district_id === c.selectedDistrictId)
+        : c.selectedDistrictId === district.district_id;
+      const marker = new Marker({
+        position: isCoreCluster ? [coreLon, coreLat] : [district.refLon, district.refLat],
+        title: isCoreCluster ? `主城核心区 ${core.length} 区（点击聚焦）` : `${district.name} · ${district.zone}`,
+        zIndex: isCoreCluster ? 200 : selected ? 140 : 120,
+      });
+      const handler = () => c.selectDistrict(district.district_id, true);
+      (marker as ClickableMarker).on?.("click", handler);
+      handlers.push({ marker, handler });
+      return marker;
+    });
+    if (!markers.length) return;
+    amap.map.add(markers);
+    return () => {
+      for (const { marker, handler } of handlers) (marker as ClickableMarker).off?.("click", handler);
+      if (amap.alive) amap.map.remove(markers);
+    };
+  }, [amap, amapStatus, zoneFilter, c.selectedDistrictId, c.selectDistrict, c.gisLayers.adminRegions]);
 
   useEffect(() => {
     const element = svgRef.current;
@@ -278,7 +329,7 @@ export function GasGisView() {
             data-testid="gas-gis-canvas"
             onPointerDown={(event) => {
               const target = event.target as Element;
-              if (target.closest("[data-district-id]")) return;
+              if (target.closest("[data-district-id], [data-authorized-event], [data-authorized-asset]")) return;
               const start = toSvgPoint(event);
               panRef.current = { x: viewport.x, y: viewport.y, startX: start.x, startY: start.y };
               event.currentTarget.setPointerCapture(event.pointerId);
@@ -330,6 +381,7 @@ export function GasGisView() {
                       }
                     }}
                   >
+                    <circle className="gas-gis-hit-area" cx={pos.x} cy={pos.y} r={isCoreCluster ? 16 : 13} />
                     <circle cx={pos.x} cy={pos.y} r={isCoreCluster ? 11 : selected ? 8 : 5} />
                     <text
                       x={district.district_id === "500120" && viewport.zoom < 1.8 && !selected ? pos.x - 9 : pos.x}
@@ -345,7 +397,10 @@ export function GasGisView() {
               {c.gisLayers.authorizedEvents && authorizedEvents.map((feat) => {
                 const pos = projectChongqingCoord(feat.gcj02.lon, feat.gcj02.lat);
                 return (
-                  <g key={feat.event.event_id} data-authorized-event={feat.event.event_id} className="gas-gis-auth-marker">
+                  <g key={feat.event.event_id} data-authorized-event={feat.event.event_id} className="gas-gis-auth-marker" role="button" tabIndex={0}
+                    aria-label={`打开事件 ${feat.event.event_id}`} onClick={() => c.locateAssetsOnMap({ view: "gis", eventId: feat.event.event_id })}
+                    onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); c.locateAssetsOnMap({ view: "gis", eventId: feat.event.event_id }); } }}>
+                    <circle className="gas-gis-hit-area" cx={pos.x} cy={pos.y} r="16" />
                     <circle cx={pos.x} cy={pos.y} r="7" />
                     <text x={pos.x + 9} y={pos.y + 4}>{feat.event.event_id}</text>
                   </g>
@@ -355,7 +410,10 @@ export function GasGisView() {
               {c.gisLayers.authorizedAssets && authorizedAssets.map((feat) => {
                 const pos = projectChongqingCoord(feat.gcj02.lon, feat.gcj02.lat);
                 return (
-                  <g key={feat.asset.asset_id} data-authorized-asset={feat.asset.asset_id} className="gas-gis-auth-marker is-asset">
+                  <g key={feat.asset.asset_id} data-authorized-asset={feat.asset.asset_id} className="gas-gis-auth-marker is-asset" role="button" tabIndex={0}
+                    aria-label={`打开资产 ${feat.asset.asset_id}`} onClick={() => c.locateAssetsOnMap({ view: "gis", assetId: feat.asset.asset_id })}
+                    onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); c.locateAssetsOnMap({ view: "gis", assetId: feat.asset.asset_id }); } }}>
+                    <rect className="gas-gis-hit-area" x={pos.x - 13} y={pos.y - 13} width="26" height="26" />
                     <rect x={pos.x - 4} y={pos.y - 4} width="8" height="8" />
                     <text x={pos.x + 8} y={pos.y + 3}>{feat.asset.asset_id}</text>
                   </g>

@@ -107,6 +107,37 @@ def test_tcp_invalid_query(tcp, body, status):
     client, _, _ = tcp
     assert client.post("/api/v1/gas/engineering/agent/query", headers={"X-Water-Token":"test-reader"}, json=body).status_code == status
 
+def test_get_ask_is_an_equivalent_read_only_entry(tcp):
+    client, _, _ = tcp
+    headers = {"X-Water-Token": "test-reader"}
+    question = "查看K-001管段的信息"
+    posted = client.post("/api/v1/gas/engineering/agent/query", headers=headers, json={"question": question})
+    asked = client.get("/api/v1/gas/engineering/agent/ask", headers=headers, params={"q": question})
+    assert posted.status_code == asked.status_code == 200
+    assert asked.headers["X-Request-ID"] == asked.json()["request_id"]
+    post_body, get_body = posted.json(), asked.json()
+    assert post_body["intent"] == get_body["intent"] == "asset_query"
+    assert [tool["tool_name"] for tool in post_body["tools"]] == [tool["tool_name"] for tool in get_body["tools"]] == ["asset.query"]
+    assert get_body["evidence_refs"] == post_body["evidence_refs"]
+    assert get_body["model_calls"] == post_body["model_calls"] == 0
+
+def test_get_ask_keeps_identity_validation_and_control_refusal(tcp):
+    client, _, _ = tcp
+    question = {"q": "查看K-001管段的信息"}
+    assert client.get("/api/v1/gas/engineering/agent/ask", params=question).status_code == 401
+    # 鉴权先于参数校验：无身份一律 401；有身份才进入长度校验。
+    assert client.get("/api/v1/gas/engineering/agent/ask", params={**question, "q": "x" * 1001}).status_code == 401
+    reader = {"X-Water-Token": "test-reader"}
+    assert client.get("/api/v1/gas/engineering/agent/ask", headers=reader, params={"q": "x" * 1001}).status_code == 422
+    assert client.get("/api/v1/gas/engineering/agent/ask", headers=reader, params={"q": ""}).status_code == 422
+    refused = client.get("/api/v1/gas/engineering/agent/ask",
+                         headers={"X-Water-Token": "test-reader"}, params={"q": "立即关闭阀门并执行现场操作"})
+    assert refused.status_code == 200
+    assert refused.json()["intent"] == "clarify" and refused.json()["tools"] == []
+    limited = client.get("/api/v1/gas/engineering/agent/ask",
+                         headers={"X-Water-Token": "test-limited"}, params={"q": "查看K-001管段关联的监测记录"})
+    assert limited.status_code == 403
+
 @pytest.mark.parametrize("hint", [None,"asset.query","map.locate"])
 def test_control_requests_never_execute(hint):
     service = GasAgentService(GasFixtureService())

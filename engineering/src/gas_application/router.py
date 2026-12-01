@@ -19,9 +19,11 @@ from .cuv_benchmark import GasCuvBenchmarkReport, run_public_benchmark
 from .cuv_engineering import GasCuvEngineeringAssessment, GasCuvSourceBinding, engineering_assessment
 from .cuv_evidence import GasCuvReplayResponse
 from .public_data import GasPublicDataService, gas_public_data_router
+from .knowledge import GasKnowledgeCatalogResponse, GasKnowledgeQueryRequest, GasKnowledgeQueryResponse, GasKnowledgeService
 from .data_m2 import gas_m2_router
 from .data_workbench import gas_data_workbench_router
 from .disposition import gas_disposition_router
+from .identity import GasRuntimeIdentity, runtime_identity
 from .monitoring import GasMonitoringReport
 from .monitoring_context import GasMonitoringObservation, GasObservationRef, resolve_observation
 from .pilot_api import gas_pilot_router
@@ -57,11 +59,14 @@ def gas_router() -> APIRouter:
 def gas_engineering_router(
     service: GasFixtureService | None = None, *, model_starting: Callable[[], bool] | None = None,
     public_data_service: GasPublicDataService | None = None,
+    knowledge_service: GasKnowledgeService | None = None,
 ) -> APIRouter:
     fixture_service = service or GasFixtureService()
     public_service = public_data_service or GasPublicDataService()
+    rag_service = knowledge_service or GasKnowledgeService()
     agent_service = GasAgentService(
         fixture_service, model_starting=model_starting, public_data_service=public_service,
+        knowledge_service=rag_service,
     )
     collaboration_store = gas_cuv_collaboration_store()
     router = APIRouter(prefix="/api/v1/gas/engineering", tags=["gas-engineering"])
@@ -73,6 +78,13 @@ def gas_engineering_router(
     def agent_health(request: Request):
         principal(request)
         return agent_service.health()
+
+    @router.get("/runtime-identity", response_model=GasRuntimeIdentity, responses=COMMON_ERRORS,
+                openapi_extra={"security": [{"WaterToken": []}]})
+    def build_identity(request: Request):
+        """Source commit/tree, OpenAPI digest and configured model for build verification."""
+        principal(request)
+        return runtime_identity(agent_service.health().model_status)
 
     @router.post("/agent/query", response_model=GasAgentQueryResponse, responses=COMMON_ERRORS, openapi_extra={"security": [{"WaterToken": []}]})
     def agent_query(payload: GasAgentQueryRequest, request: Request, response: Response):
@@ -90,6 +102,18 @@ def gas_engineering_router(
             )
 
         result = agent_service.query(payload, principal=resolved, cuv_comparison=confirmed_comparison)
+        response.headers["X-Request-ID"] = result.request_id
+        return result
+
+    @router.get("/agent/ask", response_model=GasAgentQueryResponse, responses=COMMON_ERRORS,
+                openapi_extra={"security": [{"WaterToken": []}]})
+    def agent_ask(
+        request: Request, response: Response,
+        q: Annotated[str, Query(min_length=1, max_length=1000)],
+    ):
+        """公网边缘仅放行 GET：提供等价的只读对话入口，不改变 POST 语义。"""
+        resolved = principal(request)
+        result = agent_service.query(GasAgentQueryRequest(question=q), principal=resolved)
         response.headers["X-Request-ID"] = result.request_id
         return result
 
@@ -180,6 +204,15 @@ def gas_engineering_router(
     router.include_router(gas_disposition_router(fixture_service))
     router.include_router(gas_cuv_collaboration_router(fixture_service, store=collaboration_store))
     router.include_router(gas_public_data_router(public_service))
+    @router.get("/knowledge/catalog", response_model=GasKnowledgeCatalogResponse, responses=COMMON_ERRORS,
+                openapi_extra={"security": [{"WaterToken": []}]})
+    def knowledge_catalog(request: Request):
+        return rag_service.catalog(principal(request))
+
+    @router.post("/knowledge/query", response_model=GasKnowledgeQueryResponse, responses=COMMON_ERRORS,
+                 openapi_extra={"security": [{"WaterToken": []}]})
+    def knowledge_query(payload: GasKnowledgeQueryRequest, request: Request):
+        return rag_service.query(principal(request), payload.question, payload.limit)
     router.include_router(gas_simulation_router(GasSimulationService(fixture_service, public_service)))
     return router
 

@@ -13,6 +13,7 @@ export function GasTopologyView({ drill, comparison, highlighted = "after" }: {
   const value = c.caseView.data;
   const svg = useRef<SVGSVGElement>(null);
   const [viewport, setViewport] = useState(DEFAULT_VIEWPORT);
+  const [spatialMode, setSpatialMode] = useState<"2d" | "2.5d" | "3d">("2d");
   const pan = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
   const nodes = useMemo(() => new Map(value?.nodes.map((node) => [node.node_id, node]) ?? []), [value]);
   const active = c.timelineEvents[c.timeline.index];
@@ -71,7 +72,14 @@ export function GasTopologyView({ drill, comparison, highlighted = "after" }: {
     <div className="gas-map-toolbar"><span className="gas-map-toolbar-title">{value ? `${value.counts.nodes} 拓扑节点 / ${value.counts.pipes} 管段` : "拓扑数据尚未就绪"}<span className={`gas-mode-pill is-${c.mode}`}>{({ overview: "全网总览", risk: "风险聚焦 · 模型未接入", emergency: "隔离与图影响视角" })[c.mode]}</span></span>
       <span className="gas-map-toolbar-actions"><button type="button" aria-label="放大合成拓扑" onClick={() => setViewport((current) => zoomGasViewport(current, 1.15))} disabled={!value}>＋</button>
         <button type="button" aria-label="缩小合成拓扑" onClick={() => setViewport((current) => zoomGasViewport(current, .85))} disabled={!value}>－</button>
-        <button type="button" onClick={() => setViewport(DEFAULT_VIEWPORT)} disabled={!value}>适配视图</button></span></div>
+        <button type="button" onClick={() => setViewport(DEFAULT_VIEWPORT)} disabled={!value}>适配视图</button>
+        <span className="gas-spatial-mode-group" role="group" aria-label="合成空间视图">
+          {(["2d", "2.5d", "3d"] as const).map((mode) => (
+            <button key={mode} type="button" aria-pressed={spatialMode === mode} data-testid={"gas-spatial-mode-" + mode.replace(".", "-")}
+              onClick={() => setSpatialMode(mode)}>{mode === "2d" ? "2D平面" : mode === "2.5d" ? "2.5D示范" : "3D示范"}</button>
+          ))}
+        </span>
+      </span></div>
     <div className="gas-map-legend"><span><i className="gas-swatch-line" />候选管段</span><span><i className="gas-swatch-line gas-swatch-fault" />给定故障/隔离</span>
       <span><i className="gas-swatch-dot source" />气源节点</span><span><i className="gas-swatch-diamond" />阀门节点</span><span>⊙ 调压 / ○ 普通节点</span><span className="gas-legend-note">schematic / px · 非重庆GIS</span></div>
     {showDrill && <div className="gas-drill-map-caption" role="status" data-testid="gas-drill-overlay" data-ready={ready}
@@ -84,6 +92,8 @@ export function GasTopologyView({ drill, comparison, highlighted = "after" }: {
         : <>当前拓扑与演练证据尚未对齐，未叠加分析结果。</>}
     </div>}
     <div className="gas-map-canvas" data-testid="gas-central-view">
+      <div className={"gas-spatial-stage is-" + spatialMode.replace(".", "_")} data-spatial-mode={spatialMode} data-testid="gas-synthetic-spatial-stage">
+        <span className="gas-spatial-demo-badge" role="status">DEMO / SYNTHETIC · {spatialMode === "2d" ? "2D平面" : spatialMode === "2.5d" ? "2.5D示范" : "3D示范"} · 非重庆地下管线</span>
       {c.caseView.status === "loading" ? <div className="gas-map-state" role="status">正在读取同一份GAS-M0案例…</div> : null}
       {c.caseView.error ? <div className="gas-map-state"><GasReadError error={c.caseView.error} retry={c.caseView.retry} label="重试合成拓扑" /></div> : null}
       {value ? <svg ref={svg} viewBox="0 0 1000 640" role="img" aria-label="燃气合成管网拓扑图"
@@ -126,6 +136,7 @@ export function GasTopologyView({ drill, comparison, highlighted = "after" }: {
               <title>{GAS_NODE_LABELS[node.node_type]} {node.node_id} · 合成坐标，不是地理位置</title></g>; })}
         </g>
       </svg> : null}
+      </div>
       <div className="gas-map-gesture-hint">滚轮缩放 · 空白处拖动 · 点击管段/阀门读真实详情</div>
     </div>
     <div className="gas-map-bottombar"><div className="gas-layer-toggles" aria-label="拓扑图层">{(["edges", "nodes", "impact", "labels"] as const).map((layer) => <label key={layer}><input type="checkbox" checked={c.layers[layer]} onChange={() => c.toggleLayer(layer)} />{({ edges: "管段", nodes: "节点", impact: "图不可达覆盖", labels: "关键标签" })[layer]}</label>)}</div>

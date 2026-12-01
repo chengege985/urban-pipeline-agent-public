@@ -295,7 +295,7 @@ def _explain(snapshot: PilotSnapshot, grant: PilotGrant | None, request: PilotAg
             answer = "\n".join(dict.fromkeys([*facts[:3], *required, *sentences]))
             parser_source = "qwen_evidence_selection"
             model_state = "online"
-            model_id = MODEL_ID
+            model_id = model.model_id
     except ModelUnavailable as error:
         model_state = "fallback"
         fallback_reason = "timeout" if str(error) == "model_timeout" else "model_response_unavailable"

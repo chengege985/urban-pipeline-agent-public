@@ -75,10 +75,14 @@ function ReadState({ workspace, resource }: { workspace: Workspace; resource?: R
 }
 
 export function GasM2Indicators({ workspace }: { workspace: Workspace }) {
+  const counts = workspace.dataset?.record_counts;
+  // "assets" is not a record type in the registry; it is the sum of the three
+  // asset families plus topology nodes. Keep the KPI derived, never hard-coded.
+  const total = counts ? (counts.pipes ?? 0) + (counts.nodes ?? 0) + (counts.valves ?? 0) : null;
   return <section className="gas-sprint-metrics" aria-label="GAS-M0 数据指标" data-testid="gas-m2-indicators">
     <dl>
       {metrics.map(([label, key]) => <div key={key}><dt>{label}</dt>
-        <dd>{workspace.dataset?.record_counts[key] ?? "—"}</dd></div>)}
+        <dd>{key === "assets" ? total ?? "—" : counts?.[key] ?? "—"}</dd></div>)}
       <div className="gas-sprint-health"><dt>正式健康评分</dt><dd>unavailable</dd></div>
     </dl>
   </section>;
@@ -91,8 +95,11 @@ export function GasM2RecordsPane({ workspace }: { workspace: Workspace }) {
   const selected = views[view];
   const records = useRecords(workspace, selected.kind, selected.type);
   const query = filter.trim().toLowerCase();
-  const matches = records.data?.items.filter(row =>
-    (recordTitle(row) + " " + text(row.record_id)).toLowerCase().includes(query));
+  const matches = records.data?.items.filter(row => {
+    const district = text(row.district_id).trim();
+    const inDistrict = !c.selectedDistrictId || district === c.selectedDistrictId;
+    return inDistrict && (recordTitle(row) + " " + text(row.record_id)).toLowerCase().includes(query);
+  });
   return <div className="gas-sprint-records" data-testid="gas-m2-directory">
     <div role="group" aria-label="查询资产与事件" className="gas-sprint-tabs">
       {views.map(({ label }, index) => <button type="button" key={label} aria-pressed={index === view}
@@ -104,9 +111,9 @@ export function GasM2RecordsPane({ workspace }: { workspace: Workspace }) {
     </label>
     <ReadState workspace={workspace} resource={records} />
     {records.data && <p className="gas-sprint-result-count" role="status">
-      <strong>{matches?.length ?? 0}</strong> / {records.data.total} 条 · 合成登记
+      <strong>{matches?.length ?? 0}</strong> / {records.data.total} 条 · {c.selectedDistrictId ? `区县 ${c.selectedDistrictId} 作用域` : "合成登记"}
     </p>}
-    {matches?.length === 0 && <p className="gas-sprint-empty">没有匹配的记录</p>}
+    {matches?.length === 0 && <p className="gas-sprint-empty">没有匹配的记录{c.selectedDistrictId ? "；未登记区县映射的合成记录不会混入当前专题。" : ""}</p>}
     {!!matches?.length && <ul className="gas-sprint-record-list">
       {matches.map(row => {
         const id = String(row.record_id);

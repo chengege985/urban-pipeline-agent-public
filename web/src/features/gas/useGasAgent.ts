@@ -97,7 +97,7 @@ export function useGasAgent(baseUrl: string, identity: string, scope = identity)
     queryRef.current?.abort();
     const controller = new AbortController(); queryRef.current = controller;
     lastRequest.current = request;
-    const timer = setTimeout(() => controller.abort(new DOMException("timed out", "TimeoutError")), 15000);
+    const timer = setTimeout(() => controller.abort(new DOMException("timed out", "TimeoutError")), 90000);
     setState({ status: "loading", input: request.question, result: null, error: null });
     try {
       // Health readiness never upgrades ACL or prevents a real query solely

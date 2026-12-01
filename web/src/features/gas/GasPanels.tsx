@@ -9,7 +9,12 @@ import { summarizeDistrictReadiness } from "./chongqingDistricts";
 export function GasEventPanel() {
   const c = useGasCockpit();
   const filtered = (c.events.data?.items ?? []).filter(
-    (item) => (c.eventKind === "all" || item.event_kind === c.eventKind) && (c.eventState === "all" || item.state === c.eventState),
+    (item) => (c.eventKind === "all" || item.event_kind === c.eventKind)
+      && (c.eventState === "all" || item.state === c.eventState)
+      // An administrative selection is a data scope. Events without a server
+      // district mapping stay out of the district view instead of being shown
+      // as if they belonged to the selected district.
+      && (!c.selectedDistrictId || item.district_id === c.selectedDistrictId),
   );
   const items = useMemo(() => sortEventsByPriority(filtered), [filtered]);
   const readiness = useMemo(() => summarizeRiskReadiness(c.caseView.data, c.events.data), [c.caseView.data, c.events.data]);
@@ -56,7 +61,7 @@ export function GasEventPanel() {
       <small>{item.event_id} · {item.district_id ?? "未映射区县"}</small>
       <span>{item.state ? eventStates[item.state] : "unknown"} · risk:{item.risk_status ?? "unavailable"} · {item.data_mode}</span>
     </button>)}</div>
-    {c.events.data && !items.length ? <p className="gas-window-note">当前筛选没有事件，不推断高危对象。</p> : null}
+    {c.events.data && !items.length ? <p className="gas-window-note">当前筛选范围没有已登记事件，不推断高危对象。{c.selectedDistrictId ? "未映射区县的合成事件不会混入本区县视图。" : ""}</p> : null}
     <details className="gas-scenario-conditions" open={c.mode === "emergency"}><summary>给定情景条件</summary><dl className="gas-fields">
       <div><dt>情景</dt><dd>{c.caseView.data?.scenario_id ?? "unknown"}</dd></div>
       <div><dt>隔离方案</dt><dd>{c.caseView.data?.plan_id ?? "unknown"}</dd></div>
@@ -67,7 +72,7 @@ export function GasEventPanel() {
     <details className="gas-district-summary-card" data-testid="gas-district-summary-card">
       <summary>区县资产与告警汇总 · {districtSummary.backendStatus}</summary>
       <dl className="gas-fields">
-        <div><dt>区县接口</dt><dd>{districtSummary.backendTotal} / 38 区县</dd></div>
+        <div><dt>区县接口</dt><dd>{districtSummary.backendTotal} / 37 区县</dd></div>
         <div><dt>映射事件</dt><dd>{districtSummary.mappedEventCount} / {(c.events.data?.items ?? []).length}</dd></div>
         <div><dt>已选区县</dt><dd>{districtSummary.selectedDistrict ? districtSummary.selectedDistrict.name : "未选"}</dd></div>
       </dl>

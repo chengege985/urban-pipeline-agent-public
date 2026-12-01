@@ -13,6 +13,7 @@ const sha = (value: unknown) => isString(value) && /^[a-f0-9]{64}$/.test(value);
 const evidenceStrings = (value: unknown) => Array.isArray(value) && value.every(isString);
 const nonnegative = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const id = (value: unknown) => isString(value) && /^[A-Z][A-Z0-9-]{1,63}$/.test(value);
+const allowedModel = (value: unknown) => value === "Qwen3.8-27B" || value === "Qwen3.6-35B-A3B";
 
 function capabilities(value: unknown) {
   return isObject(value) && value.health_assessment === "unavailable"
@@ -66,6 +67,6 @@ export function gasM2Answer(value: unknown, expected: GasM2AgentRequest): value 
     && isString(value.answer) && evidenceStrings(value.facts) && evidenceStrings(value.evidence_refs)
     && (!expected.record_id || value.evidence_refs.includes(`gas-m2-record:${expected.binding.dataset_id}:${expected.record_id}`))
     && ((value.explanation_source === "backend_facts" && value.model_status === "unavailable")
-      || (value.explanation_source === "qwen_evidence_selection" && value.model_status === "ready" && value.model_id === "Qwen3.8-27B"
+      || (value.explanation_source === "qwen_evidence_selection" && value.model_status === "ready" && allowedModel(value.model_id)
         && typeof value.model_calls === "number" && value.model_calls > 0));
 }

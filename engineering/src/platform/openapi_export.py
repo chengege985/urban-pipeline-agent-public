@@ -10,9 +10,11 @@ import json
 import tempfile
 from pathlib import Path
 
+from src.paths import project_root
+
 from .app import create_app
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = project_root()
 DEFAULT = ROOT / "04_实施方案/02_接口与数据/openapi/waterpipnet-platform.openapi.json"
 
 

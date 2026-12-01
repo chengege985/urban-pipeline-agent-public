@@ -1,0 +1,24 @@
+.gas-build-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 300px;
+  padding: 3px 8px;
+  border: 1px solid var(--gas-line);
+  border-radius: 999px;
+  color: var(--gas-muted);
+  background: color-mix(in srgb, var(--gas-surface) 82%, transparent);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gas-build-identity[data-identity-state="match"] { color: var(--gas-accent); border-color: color-mix(in srgb, var(--gas-accent) 55%, var(--gas-line)); }
+.gas-build-identity[data-identity-state="mismatch"] { color: #ffb86b; border-color: #b4682a; }
+@media (max-width: 1500px) {
+  .gas-build-identity { max-width: 190px; }
+}
+@media (max-width: 1100px) {
+  .gas-build-identity { display: none; }
+}

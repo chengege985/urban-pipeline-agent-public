@@ -691,6 +691,93 @@
         ]
       }
     },
+    "/api/v1/gas/engineering/runtime-identity": {
+      "get": {
+        "tags": [
+          "gas-engineering"
+        ],
+        "summary": "Build Identity",
+        "description": "Source commit/tree, OpenAPI digest and configured model for build verification.",
+        "operationId": "build_identity_api_v1_gas_engineering_runtime_identity_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GasRuntimeIdentity"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权读取或写入该数据集",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态或版本冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "服务端候选fixture不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求字段或取值不符合契约",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "WaterToken": []
+          }
+        ]
+      }
+    },
     "/api/v1/gas/engineering/agent/query": {
       "post": {
         "tags": [
@@ -799,6 +886,106 @@
               "example": "unified-react"
             },
             "description": "协议标识，所有写操作必填；不是身份凭据，不能代替X-Water-Token或数据集/操作权限。"
+          }
+        ]
+      }
+    },
+    "/api/v1/gas/engineering/agent/ask": {
+      "get": {
+        "tags": [
+          "gas-engineering"
+        ],
+        "summary": "Agent Ask",
+        "description": "公网边缘仅放行 GET：提供等价的只读对话入口，不改变 POST 语义。",
+        "operationId": "agent_ask_api_v1_gas_engineering_agent_ask_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GasAgentQueryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权读取或写入该数据集",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态或版本冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "服务端候选fixture不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求字段或取值不符合契约",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "WaterToken": []
           }
         ]
       }
@@ -5517,6 +5704,359 @@
         ]
       }
     },
+    "/api/v1/gas/engineering/public-data/phmsa/analytics": {
+      "get": {
+        "tags": [
+          "gas-engineering",
+          "gas-public-data"
+        ],
+        "summary": "Phmsa Analytics",
+        "operationId": "phmsa_analytics_api_v1_gas_engineering_public_data_phmsa_analytics_get",
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "gas_distribution",
+                    "gas_transmission_gathering",
+                    "lng",
+                    "type_r_gas_gathering"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "year_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2100,
+                  "minimum": 1900
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year From"
+            }
+          },
+          {
+            "name": "year_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2100,
+                  "minimum": 1900
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year To"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 2
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhmsaAnalyticsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权读取或写入该数据集",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态或版本冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "服务端候选fixture不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求字段或取值不符合契约",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "WaterToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/gas/engineering/public-data/phmsa/similar": {
+      "get": {
+        "tags": [
+          "gas-engineering",
+          "gas-public-data"
+        ],
+        "summary": "Phmsa Similar",
+        "operationId": "phmsa_similar_api_v1_gas_engineering_public_data_phmsa_similar_get",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 200,
+              "title": "Query"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "gas_distribution",
+                    "gas_transmission_gathering",
+                    "lng",
+                    "type_r_gas_gathering"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "year_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2100,
+                  "minimum": 1900
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year From"
+            }
+          },
+          {
+            "name": "year_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2100,
+                  "minimum": 1900
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year To"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 2
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhmsaSimilarResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权读取或写入该数据集",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态或版本冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "服务端候选fixture不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求字段或取值不符合契约",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "WaterToken": []
+          }
+        ]
+      }
+    },
     "/api/v1/gas/engineering/public-data/dryad/quality": {
       "get": {
         "tags": [
@@ -5717,6 +6257,162 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DryadExperimentSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权读取或写入该数据集",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态或版本冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "服务端候选fixture不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求字段或取值不符合契约",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "WaterToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/gas/engineering/public-data/dryad/experiments/{experiment_id}/series": {
+      "get": {
+        "tags": [
+          "gas-engineering",
+          "gas-public-data"
+        ],
+        "summary": "Dryad Series",
+        "operationId": "dryad_series_api_v1_gas_engineering_public_data_dryad_experiments__experiment_id__series_get",
+        "parameters": [
+          {
+            "name": "experiment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Experiment Id"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "time_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Time From"
+            }
+          },
+          {
+            "name": "time_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Time To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DryadExperimentSeries"
                 }
               }
             }
@@ -6086,6 +6782,204 @@
         "security": [
           {
             "WaterToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/gas/engineering/knowledge/catalog": {
+      "get": {
+        "tags": [
+          "gas-engineering"
+        ],
+        "summary": "Knowledge Catalog",
+        "operationId": "knowledge_catalog_api_v1_gas_engineering_knowledge_catalog_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GasKnowledgeCatalogResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权读取或写入该数据集",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态或版本冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "服务端候选fixture不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求字段或取值不符合契约",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "WaterToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/gas/engineering/knowledge/query": {
+      "post": {
+        "tags": [
+          "gas-engineering"
+        ],
+        "summary": "Knowledge Query",
+        "operationId": "knowledge_query_api_v1_gas_engineering_knowledge_query_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GasKnowledgeQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GasKnowledgeQueryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权读取或写入该数据集",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态或版本冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "服务端候选fixture不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求字段或取值不符合契约",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "WaterToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Water-Client",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "local-prototype",
+                "unified-react"
+              ],
+              "example": "unified-react"
+            },
+            "description": "协议标识，所有写操作必填；不是身份凭据，不能代替X-Water-Token或数据集/操作权限。"
           }
         ]
       }
@@ -10328,11 +11222,247 @@
         ],
         "title": "DistrictResponse"
       },
+      "DryadExperimentConditions": {
+        "properties": {
+          "condition_kind": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "gas_composition",
+              "leak_rate",
+              "leak_depth",
+              "other"
+            ],
+            "title": "Condition Kind"
+          },
+          "day_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Number"
+          },
+          "total_flow_slpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Flow Slpm"
+          },
+          "leak_depth_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leak Depth M"
+          },
+          "composition_percent": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Composition Percent"
+          },
+          "source_text": {
+            "type": "string",
+            "title": "Source Text"
+          },
+          "source_line": {
+            "type": "integer",
+            "title": "Source Line"
+          },
+          "evidence_ref": {
+            "type": "string",
+            "title": "Evidence Ref"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "condition_kind",
+          "source_text",
+          "source_line",
+          "evidence_ref"
+        ],
+        "title": "DryadExperimentConditions"
+      },
+      "DryadExperimentSeries": {
+        "properties": {
+          "dataset_id": {
+            "type": "string",
+            "const": "US-DRYAD-CH4",
+            "title": "Dataset Id",
+            "default": "US-DRYAD-CH4"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "partial",
+              "not_found",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "experiment_id": {
+            "type": "string",
+            "title": "Experiment Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "member_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member Sha256"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "timestamp_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timestamp Column"
+          },
+          "time_basis": {
+            "type": "string",
+            "const": "dataset_local_unverified",
+            "title": "Time Basis",
+            "default": "dataset_local_unverified"
+          },
+          "timezone_status": {
+            "type": "string",
+            "const": "unverified",
+            "title": "Timezone Status",
+            "default": "unverified"
+          },
+          "parsed_timestamp_count": {
+            "type": "integer",
+            "title": "Parsed Timestamp Count",
+            "default": 0
+          },
+          "unparsed_timestamp_count": {
+            "type": "integer",
+            "title": "Unparsed Timestamp Count",
+            "default": 0
+          },
+          "total_matched": {
+            "type": "integer",
+            "title": "Total Matched",
+            "default": 0
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset",
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit",
+            "default": 0
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DryadSeriesPoint"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          },
+          "series_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Sha256"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "status",
+          "experiment_id"
+        ],
+        "title": "DryadExperimentSeries"
+      },
       "DryadExperimentSummary": {
         "properties": {
           "experiment_id": {
             "type": "string",
             "title": "Experiment Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
           },
           "filename": {
             "type": "string",
@@ -10381,12 +11511,23 @@
           "evidence_ref": {
             "type": "string",
             "title": "Evidence Ref"
+          },
+          "conditions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DryadExperimentConditions"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "experiment_id",
+          "run_id",
           "filename",
           "member_sha256",
           "member_md5",
@@ -10462,6 +11603,60 @@
           "columns_consistent"
         ],
         "title": "DryadQualityResponse"
+      },
+      "DryadSeriesPoint": {
+        "properties": {
+          "row_number": {
+            "type": "integer",
+            "title": "Row Number"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timestamp"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Values"
+          },
+          "missing_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Fields"
+          },
+          "quality_flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Quality Flags"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "row_number",
+          "values"
+        ],
+        "title": "DryadSeriesPoint"
       },
       "Edge": {
         "properties": {
@@ -11020,10 +12215,14 @@
                   "cuv.benchmark.query",
                   "monitoring.query",
                   "phmsa.incident.query",
+                  "phmsa.analytics.query",
+                  "phmsa.similar.query",
                   "dryad.experiment.query",
+                  "dryad.series.query",
                   "public.report.query",
                   "simulation.query",
-                  "gaslib.quality.query"
+                  "gaslib.quality.query",
+                  "knowledge.query"
                 ]
               },
               {
@@ -11207,10 +12406,15 @@
               "cuv_benchmark_query",
               "monitoring_query",
               "phmsa_query",
+              "phmsa_analytics_query",
+              "phmsa_similar_query",
               "dryad_query",
+              "dryad_series_query",
               "public_report_query",
               "simulation_query",
               "gaslib_quality_query",
+              "knowledge_query",
+              "freeform_chat",
               "clarify"
             ],
             "title": "Intent"
@@ -11281,7 +12485,8 @@
             "type": "string",
             "enum": [
               "none",
-              "qwen_evidence_selection"
+              "qwen_evidence_selection",
+              "qwen_freeform"
             ],
             "title": "Explanation Source",
             "default": "none"
@@ -11360,10 +12565,14 @@
               "cuv.benchmark.query",
               "monitoring.query",
               "phmsa.incident.query",
+              "phmsa.analytics.query",
+              "phmsa.similar.query",
               "dryad.experiment.query",
+              "dryad.series.query",
               "public.report.query",
               "simulation.query",
-              "gaslib.quality.query"
+              "gaslib.quality.query",
+              "knowledge.query"
             ],
             "title": "Tool Name"
           },
@@ -15310,6 +16519,334 @@
         ],
         "title": "GasIsolationPlan"
       },
+      "GasKnowledgeCatalogResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "corpus_id": {
+            "type": "string",
+            "title": "Corpus Id"
+          },
+          "corpus_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corpus Version"
+          },
+          "retrieval_mode": {
+            "type": "string",
+            "enum": [
+              "bm25",
+              "hybrid",
+              "none"
+            ],
+            "title": "Retrieval Mode"
+          },
+          "vector_status": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Vector Status"
+          },
+          "documents": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "wiki_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wiki Path"
+          },
+          "limitation": {
+            "type": "string",
+            "title": "Limitation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "corpus_id",
+          "retrieval_mode",
+          "limitation"
+        ],
+        "title": "GasKnowledgeCatalogResponse"
+      },
+      "GasKnowledgeCitation": {
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "title": "Evidence Id"
+          },
+          "citation_id": {
+            "type": "string",
+            "title": "Citation Id"
+          },
+          "corpus_id": {
+            "type": "string",
+            "title": "Corpus Id"
+          },
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "document_version": {
+            "type": "string",
+            "title": "Document Version"
+          },
+          "document_title": {
+            "type": "string",
+            "title": "Document Title"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          },
+          "sensitivity": {
+            "type": "string",
+            "title": "Sensitivity"
+          },
+          "rule_status": {
+            "type": "string",
+            "title": "Rule Status"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "chunk_id": {
+            "type": "string",
+            "title": "Chunk Id"
+          },
+          "content_hash": {
+            "type": "string",
+            "title": "Content Hash"
+          },
+          "source_hash": {
+            "type": "string",
+            "title": "Source Hash"
+          },
+          "source_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Length"
+          },
+          "source_truncated": {
+            "type": "boolean",
+            "title": "Source Truncated",
+            "default": false
+          },
+          "provenance_status": {
+            "type": "string",
+            "title": "Provenance Status"
+          },
+          "stored_hash": {
+            "type": "string",
+            "title": "Stored Hash"
+          },
+          "stored_length": {
+            "type": "integer",
+            "title": "Stored Length"
+          },
+          "content_length": {
+            "type": "integer",
+            "title": "Content Length"
+          },
+          "content_truncated": {
+            "type": "boolean",
+            "title": "Content Truncated",
+            "default": false
+          },
+          "sent_truncated": {
+            "type": "boolean",
+            "title": "Sent Truncated",
+            "default": false
+          },
+          "sent_length": {
+            "type": "integer",
+            "title": "Sent Length"
+          },
+          "sent_hash": {
+            "type": "string",
+            "title": "Sent Hash"
+          },
+          "excerpts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Excerpts"
+          },
+          "integrity_status": {
+            "type": "string",
+            "title": "Integrity Status"
+          },
+          "verification_status": {
+            "type": "string",
+            "title": "Verification Status"
+          },
+          "snippet": {
+            "type": "string",
+            "title": "Snippet"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "retrieval_mode": {
+            "type": "string",
+            "title": "Retrieval Mode"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "citation_id",
+          "corpus_id",
+          "document_id",
+          "document_version",
+          "document_title",
+          "location",
+          "title",
+          "scope",
+          "sensitivity",
+          "rule_status",
+          "score",
+          "chunk_id",
+          "content_hash",
+          "source_hash",
+          "provenance_status",
+          "stored_hash",
+          "stored_length",
+          "content_length",
+          "sent_length",
+          "sent_hash",
+          "integrity_status",
+          "verification_status",
+          "snippet",
+          "content",
+          "retrieval_mode"
+        ],
+        "title": "GasKnowledgeCitation"
+      },
+      "GasKnowledgeQueryRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Question"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 5
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "GasKnowledgeQueryRequest"
+      },
+      "GasKnowledgeQueryResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "not_found",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "corpus_id": {
+            "type": "string",
+            "title": "Corpus Id"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "retrieval_mode": {
+            "type": "string",
+            "enum": [
+              "bm25",
+              "hybrid",
+              "none"
+            ],
+            "title": "Retrieval Mode"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/GasKnowledgeCitation"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          },
+          "limitation": {
+            "type": "string",
+            "title": "Limitation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "corpus_id",
+          "query",
+          "retrieval_mode",
+          "limitation"
+        ],
+        "title": "GasKnowledgeQueryResponse"
+      },
       "GasLayout": {
         "properties": {
           "x": {
@@ -16973,6 +18510,80 @@
           "evidence_refs"
         ],
         "title": "GasQualityWorkbench"
+      },
+      "GasRuntimeIdentity": {
+        "properties": {
+          "service": {
+            "type": "string",
+            "const": "gas-synthetic",
+            "title": "Service",
+            "default": "gas-synthetic"
+          },
+          "data_mode": {
+            "type": "string",
+            "const": "synthetic",
+            "title": "Data Mode",
+            "default": "synthetic"
+          },
+          "source_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Commit"
+          },
+          "source_tree": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Tree"
+          },
+          "contract_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Sha256"
+          },
+          "contract_path": {
+            "type": "string",
+            "title": "Contract Path",
+            "default": "04_实施方案/02_接口与数据/openapi/waterpipnet-platform.openapi.json"
+          },
+          "model_id": {
+            "type": "string",
+            "title": "Model Id"
+          },
+          "model_status": {
+            "type": "string",
+            "enum": [
+              "unavailable",
+              "starting",
+              "ready"
+            ],
+            "title": "Model Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model_id",
+          "model_status"
+        ],
+        "title": "GasRuntimeIdentity"
       },
       "GasSafety": {
         "properties": {
@@ -19432,6 +21043,141 @@
         "title": "OfflineEffect",
         "description": "离线专业情景随所属快照冻结；事件、隔离和窗口必须与当前任务一致。"
       },
+      "PhmsaAnalyticsResponse": {
+        "properties": {
+          "dataset_id": {
+            "type": "string",
+            "const": "US-PHMSA-INCIDENT",
+            "title": "Dataset Id",
+            "default": "US-PHMSA-INCIDENT"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "not_found",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "total_matched": {
+            "type": "integer",
+            "title": "Total Matched"
+          },
+          "filters": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Filters"
+          },
+          "year_counts": {
+            "items": {
+              "$ref": "#/components/schemas/PhmsaYearCount"
+            },
+            "type": "array",
+            "title": "Year Counts"
+          },
+          "category_counts": {
+            "items": {
+              "$ref": "#/components/schemas/PhmsaCount"
+            },
+            "type": "array",
+            "title": "Category Counts"
+          },
+          "cause_counts": {
+            "items": {
+              "$ref": "#/components/schemas/PhmsaCount"
+            },
+            "type": "array",
+            "title": "Cause Counts"
+          },
+          "state_counts": {
+            "items": {
+              "$ref": "#/components/schemas/PhmsaCount"
+            },
+            "type": "array",
+            "title": "State Counts"
+          },
+          "missing_year": {
+            "type": "integer",
+            "title": "Missing Year"
+          },
+          "missing_cause": {
+            "type": "integer",
+            "title": "Missing Cause"
+          },
+          "archive_evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Archive Evidence Refs"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          },
+          "analytics_sha256": {
+            "type": "string",
+            "title": "Analytics Sha256"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "status",
+          "total_matched",
+          "missing_year",
+          "missing_cause",
+          "analytics_sha256"
+        ],
+        "title": "PhmsaAnalyticsResponse"
+      },
+      "PhmsaCount": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "count"
+        ],
+        "title": "PhmsaCount"
+      },
       "PhmsaFileQuality": {
         "properties": {
           "category": {
@@ -19621,6 +21367,253 @@
           "total_records"
         ],
         "title": "PhmsaQualityResponse"
+      },
+      "PhmsaSimilarItem": {
+        "properties": {
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Id"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "event_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Date"
+          },
+          "operator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "county": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "County"
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "commodity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commodity"
+          },
+          "source_category": {
+            "type": "string",
+            "enum": [
+              "gas_distribution",
+              "gas_transmission_gathering",
+              "lng",
+              "type_r_gas_gathering"
+            ],
+            "title": "Source Category"
+          },
+          "source_file": {
+            "type": "string",
+            "title": "Source File"
+          },
+          "source_row": {
+            "type": "integer",
+            "title": "Source Row"
+          },
+          "evidence_ref": {
+            "type": "string",
+            "title": "Evidence Ref"
+          },
+          "matched_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Terms"
+          },
+          "match_score": {
+            "type": "integer",
+            "title": "Match Score"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "record_id",
+          "year",
+          "event_date",
+          "operator",
+          "state",
+          "city",
+          "county",
+          "cause",
+          "commodity",
+          "source_category",
+          "source_file",
+          "source_row",
+          "evidence_ref",
+          "match_score"
+        ],
+        "title": "PhmsaSimilarItem"
+      },
+      "PhmsaSimilarResponse": {
+        "properties": {
+          "dataset_id": {
+            "type": "string",
+            "const": "US-PHMSA-INCIDENT",
+            "title": "Dataset Id",
+            "default": "US-PHMSA-INCIDENT"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "not_found",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PhmsaSimilarItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          },
+          "query_sha256": {
+            "type": "string",
+            "title": "Query Sha256"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "status",
+          "query",
+          "total",
+          "query_sha256"
+        ],
+        "title": "PhmsaSimilarResponse"
+      },
+      "PhmsaYearCount": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "year",
+          "count"
+        ],
+        "title": "PhmsaYearCount"
       },
       "PilotAccess": {
         "properties": {
