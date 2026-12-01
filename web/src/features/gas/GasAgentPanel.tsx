@@ -15,7 +15,13 @@ const evidenceLabel: Record<GasAgentEvidenceScope["scope"], string> = {
   public_reference_benchmark: "公开单管基准",
 };
 
-const samples = ["查看K-001管段的信息", "查看当前有哪些燃气事件", "定位隔离事件关联的管段", "目前支持哪些CUV分析？", "解释这个隔离事件"];
+const samples = [
+  "查看K-001管段的信息",
+  "查看当前有哪些燃气事件",
+  "定位隔离事件关联的管段",
+  "当前有哪些能力和只读工具可用？",
+  "解释这个隔离事件的告警依据",
+];
 export function GasAgentPanel() {
   const c = useGasCockpit(), agent = c.agent, result = agent.result;
   const display = gasAgentPresentation(agent);
@@ -79,9 +85,9 @@ export function GasAgentPanel() {
           : result.data_mode + " / " + result.dataset_id}</dd></div>
       </dl>
       {result.explanation ? <section data-testid="gas-agent-model-explanation">
-        <h4>模型证据选取 · {result.explanation_source}</h4>
+        <h4>{result.explanation_source === "qwen_freeform" ? "模型自由回答" : "模型证据选取"} · {result.explanation_source}</h4>
         <p>{result.explanation}</p>
-        <p className="gas-window-note">{result.model_id} · {result.model_calls} 次模型请求；证据句由服务端生成，模型不能改写业务事实。</p>
+        <p className="gas-window-note">{result.model_id} · {result.model_calls} 次模型请求；{result.explanation_source === "qwen_freeform" ? "自由回答未经工具核验，不构成业务结论或操作指令。" : "证据句由服务端生成，模型不能改写业务事实。"}</p>
       </section> : null}
       {result.tools.map((tool, index) => <section className="gas-agent-result-card" key={index} data-testid="gas-agent-tool">
         <h4>{tool.tool_name} · {tool.status}</h4>

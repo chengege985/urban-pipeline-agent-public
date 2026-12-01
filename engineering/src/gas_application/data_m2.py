@@ -301,7 +301,7 @@ def agent_query(entry: GasM2Details, payload: GasM2AgentRequest, service: GasFix
             result.answer = "\n".join(dict.fromkeys((facts[0], *selected_lines, LIMITATION)))
             result.explanation_source = "qwen_evidence_selection"
             result.model_status = "ready"
-            result.model_id = MODEL_ID
+            result.model_id = provider.model_id
     except ModelUnavailable as exc:
         result.model_error = str(exc)
     if provider is not None:

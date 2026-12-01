@@ -9,6 +9,7 @@ const record = (value: unknown): value is Record<string, unknown> => !!value && 
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === "string");
 const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const sha = (value: unknown) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const allowedModels = new Set(["Qwen3.8-27B", "Qwen3.6-35B-A3B"]);
 function gasEvidenceScope(value: unknown): value is GasAgentEvidenceScope {
   return record(value) && ["gas_m0_case", "gas_m0_monitoring", "gas_m0_graph_cuv", "public_reference_benchmark"].includes(String(value.scope))
     && typeof value.dataset_id === "string" && typeof value.dataset_version === "string"
@@ -16,6 +17,18 @@ function gasEvidenceScope(value: unknown): value is GasAgentEvidenceScope {
 }
 const cuvTools = ["cuv.query", "cuv.engineering.query"];
 const tools = ["asset.query", "event.query", "map.locate", "capabilities.query", "event.explain", "monitoring.query", "cuv.benchmark.query", ...cuvTools];
+const publicTools = [
+  "simulation.query", "gaslib.quality.query", "phmsa.incident.query",
+  "phmsa.analytics.query", "phmsa.similar.query", "dryad.experiment.query",
+  "dryad.series.query", "public.report.query", "knowledge.query",
+];
+const publicReferenceDatasets = ["US-PHMSA-INCIDENT", "US-DRYAD-CH4", "DE-GASLIB", "syn-gas-public-weymouth-v1"];
+const publicIntentDatasets: Record<string, readonly string[]> = {
+  phmsa_query: ["US-PHMSA-INCIDENT"], phmsa_analytics_query: ["US-PHMSA-INCIDENT"],
+  phmsa_similar_query: ["US-PHMSA-INCIDENT"], dryad_query: ["US-DRYAD-CH4"],
+  dryad_series_query: ["US-DRYAD-CH4"], gaslib_quality_query: ["DE-GASLIB"],
+  public_report_query: publicReferenceDatasets,
+};
 function scopedEvent(data: Record<string, unknown>) {
   if (!event(data.event)) return false;
   const allowed = data.event.asset_ids ?? [];
@@ -23,7 +36,7 @@ function scopedEvent(data: Record<string, unknown>) {
   return pipes === undefined || (strings(pipes) && pipes.every((id) => allowed.includes(id)));
 }
 export function validTool(value: unknown): value is GasAgentToolResult {
-  if (!record(value) || !tools.includes(String(value.tool_name)) || value.tool_version !== "gas-tools-0.1.0"
+  if (!record(value) || !(tools.includes(String(value.tool_name)) || publicTools.includes(String(value.tool_name))) || value.tool_version !== "gas-tools-0.1.0"
     || !["succeeded", "partial", "unavailable", "not_found"].includes(String(value.status))
     || !record(value.data) || !strings(value.evidence_refs) || typeof value.limitation !== "string"
     || (value.evidence_scope != null && !gasEvidenceScope(value.evidence_scope))
@@ -43,10 +56,10 @@ export function validTool(value: unknown): value is GasAgentToolResult {
       && Object.keys(value.data).length === 0;
   }
   if (value.benchmark_report != null) return false;
-  if (value.status === "not_found" || value.status === "unavailable") return Object.keys(value.data).length === 0;
   const data = value.data;
   if (data.monitoring_context !== undefined && !gasMonitoringObservation(data.monitoring_context)) return false;
-  switch (value.tool_name) {
+  const validData = (() => {
+    switch (value.tool_name) {
     case "asset.query": return asset(data.asset);
     case "event.query": return scopedEvent(data)
       || (data.related_pipe_ids === undefined && Array.isArray(data.items) && data.items.every(event));
@@ -67,23 +80,46 @@ export function validTool(value: unknown): value is GasAgentToolResult {
     case "map.locate": return data.view === "topology" && data.coordinate_authorized === false
       && data.location_status === "not_available" && strings(data.asset_ids)
       && (data.event_id === null || typeof data.event_id === "string");
-    default: return false;
+    // 公共研究数据工具：只校验返回结构与来源身份字段；具体统计由后端回执与证据链保证。
+    case "simulation.query":
+    case "knowledge.query":
+    case "dryad.experiment.query":
+    case "public.report.query": return record(data);
+    case "phmsa.incident.query": return record(data) && typeof data.dataset_id === "string" && count(data.total) && Array.isArray(data.items);
+    case "phmsa.analytics.query": return record(data) && data.dataset_id === "US-PHMSA-INCIDENT"
+      && count(data.total_matched) && count(data.missing_year) && count(data.missing_cause)
+      && Array.isArray(data.year_counts) && Array.isArray(data.cause_counts)
+      && Array.isArray(data.category_counts) && Array.isArray(data.state_counts) && sha(data.analytics_sha256);
+    case "phmsa.similar.query": return record(data) && data.dataset_id === "US-PHMSA-INCIDENT"
+      && count(data.total) && Array.isArray(data.items) && sha(data.query_sha256);
+    case "dryad.series.query": return record(data) && data.dataset_id === "US-DRYAD-CH4"
+      && count(data.total_matched) && count(data.offset) && count(data.limit) && Array.isArray(data.items)
+      && (data.series_sha256 === null || sha(data.series_sha256));
+    case "gaslib.quality.query": return record(data) && typeof data.instance_id === "string" && typeof data.status === "string";
+      default: return false;
+    }
+  })();
+  if (value.status === "not_found" || value.status === "unavailable") {
+    return Object.keys(data).length === 0 || (publicTools.includes(String(value.tool_name)) && validData);
   }
+  return validData;
 }
 export function validAgentResponse(value: unknown): value is GasAgentQueryResponse {
   return record(value) && typeof value.request_id === "string" && !!value.request_id
-    && value.data_mode === "synthetic" && value.dataset_id === (value.intent === "cuv_benchmark_query" ? WEYMOUTH_SUITE : "syn-gas-network-html54-0.1.0")
+    && (publicIntentDatasets[String(value.intent)]
+      ? value.data_mode === "public_reference" && publicIntentDatasets[String(value.intent)].includes(String(value.dataset_id))
+      : value.data_mode === "synthetic" && value.dataset_id === (value.intent === "cuv_benchmark_query" ? WEYMOUTH_SUITE : "syn-gas-network-html54-0.1.0"))
     && ((value.model_status === "unavailable" && value.parser_source === "local_rule_not_llm")
-      || (value.model_status === "ready" && value.parser_source === "qwen_intent" && value.model_id === "Qwen3.8-27B"))
+      || (value.model_status === "ready" && value.parser_source === "qwen_intent" && allowedModels.has(String(value.model_id))))
     && ["succeeded", "partial", "unavailable", "not_found"].includes(String(value.status))
-    && ["asset_query", "event_query", "map_locate", "capabilities_query", "event_explain", "cuv_query", "cuv_engineering_query", "cuv_benchmark_query", "monitoring_query", "clarify"].includes(String(value.intent))
+    && ["asset_query", "event_query", "map_locate", "capabilities_query", "event_explain", "cuv_query", "cuv_engineering_query", "cuv_benchmark_query", "monitoring_query", "phmsa_query", "phmsa_analytics_query", "phmsa_similar_query", "dryad_query", "dryad_series_query", "public_report_query", "simulation_query", "gaslib_quality_query", "knowledge_query", "freeform_chat", "clarify"].includes(String(value.intent))
     && Array.isArray(value.tools) && value.tools.every(validTool)
     && strings(value.evidence_refs) && strings(value.limitations)
     && (value.evidence_scope == null || gasEvidenceScope(value.evidence_scope))
     && (value.model_calls === undefined || count(value.model_calls))
     && (value.model_usage === undefined || (record(value.model_usage) && Object.values(value.model_usage).every(count)))
     && (value.explanation == null || typeof value.explanation === "string")
-    && (value.explanation_source === undefined || ["none", "qwen_evidence_selection"].includes(String(value.explanation_source)));
+    && (value.explanation_source === undefined || ["none", "qwen_evidence_selection", "qwen_freeform"].includes(String(value.explanation_source)));
 }
 export function validAgentHealth(value: unknown): value is GasAgentHealthResponse {
   return record(value) && value.enabled === true
@@ -146,7 +182,12 @@ export class GasAgentApi {
           && (!body.monitoring_policy_id || monitoring.policy_id === body.monitoring_policy_id);
       });
     };
-    return this.request("POST", "/api/v1/gas/engineering/agent/query", validate, signal, body);
+    return this.request("POST", "/api/v1/gas/engineering/agent/query", validate, signal, body).catch((err: unknown) => {
+      // 公网边缘对写方法返回 405（方法不允许）；仅此时改走等价的只读 GET 入口。
+      // 401/403 等身份与 ACL 拒绝必须原样抛出，不得用 GET 回退掩盖。
+      if (!(err instanceof GasApiError) || err.status !== 405) throw err;
+      return this.request("GET", `/api/v1/gas/engineering/agent/ask?q=${encodeURIComponent(body.question)}`, validate, signal);
+    });
   }
 }
 export function toolAssetIds(tool: GasAgentToolResult): string[] {

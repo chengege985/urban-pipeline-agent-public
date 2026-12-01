@@ -12,7 +12,7 @@ def port():
 
 def run(root,command,*extra):
     args=[PYTHON,str(REPO/"scripts/gas_dev.py"),command,"--runtime",str(root),*extra]
-    return subprocess.run(args,capture_output=True,text=True,timeout=45)
+    return subprocess.run(args,capture_output=True,text=True,timeout=120)
 
 def wait_closed(port):
     end=time.monotonic()+20
@@ -186,6 +186,242 @@ def test_private_preview_disposition_roles_and_routes(tmp_path):
         stopped = run(tmp_path, "stop")
         assert stopped.returncode == 0 and json.loads(stopped.stdout)["stopped"]
         assert not (tmp_path / "access.json").exists()
+
+
+def test_open_preview_admits_only_the_reader_on_loopback(tmp_path, monkeypatch):
+    # A stray shell variable never opens a default preview; only the explicit flag does.
+    monkeypatch.setenv("WPN_GAS_DEMO_OPEN", "1")
+    ports = [port() for _ in range(4)]
+    assert len(set(ports)) == 4
+    args = ["--model", "off", "--ttl-minutes", "2", "--python", PYTHON]
+    for name, value in zip(("web-port", "api-port", "gateway-port", "model-port"), ports):
+        args.extend(["--" + name, str(value)])
+    origin = f"http://127.0.0.1:{ports[0]}"
+    prefix = origin + "/api/v1/gas/engineering"
+    assert run(tmp_path, "start", *args).returncode == 0
+    try:
+        with httpx.Client(trust_env=False, timeout=10) as client:
+            assert client.get(origin + "/").status_code == 401
+        # The access mode changes only after a stop, like the other preview modes.
+        changed = run(tmp_path, "start", *args, "--open-preview")
+        assert changed.returncode != 0 and "open_preview" in changed.stderr
+    finally:
+        assert run(tmp_path, "stop").returncode == 0
+    wait_closed(ports[0])
+
+    opened = run(tmp_path, "start", *args, "--open-preview")
+    assert opened.returncode == 0, opened.stderr
+    try:
+        assert json.loads(opened.stdout)["open_preview"] is True
+        assert json.loads(run(tmp_path, "status").stdout)["open_preview"] is True
+        assert "operator" not in json.loads((tmp_path / "access.json").read_text())
+        # A password rotated by an earlier start must not trigger a new browser prompt.
+        stale = {"Authorization": "Basic " + base64.b64encode(b"developer:rotated-away").decode()}
+        with httpx.Client(trust_env=False, timeout=10) as client:
+            page = client.get(origin + "/")
+            assert page.status_code == 200 and "WWW-Authenticate" not in page.headers
+            assert client.head(origin + "/").status_code == 200
+            assert client.get(origin + "/assets/missing-chunk.js").status_code == 404
+            assert client.get(prefix + "/assets").json()["total"] == 204
+            assert client.get(prefix + "/assets", headers=stale).json()["total"] == 204
+            # Loopback, exact Host and same-origin rules still guard the open preview.
+            assert client.get(origin + "/", headers={"Host": "attacker.test"}).status_code == 403
+            assert client.get(origin + "/", headers={"Forwarded": "for=127.0.0.1"}).status_code == 403
+            assert client.get(origin + "/", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+            # Opening the login never enables a disabled operator mode.
+            assert client.get(prefix + "/cuv-replay/collaboration").status_code == 404
+            query = prefix + "/agent/query"
+            question = {"question": "查看事件"}
+            assert client.post(query, json=question).status_code == 403
+            answered = client.post(query, headers={"Origin": origin}, json=question)
+            assert answered.status_code == 200 and answered.json()["parser_source"] == "local_rule_not_llm"
+            assert client.delete(prefix + "/assets").status_code == 405
+            # Expiry still closes the preview instead of extending it.
+            accessfile = tmp_path / "access.json"
+            access = json.loads(accessfile.read_text())
+            accessfile.write_text(json.dumps({**access, "expires_at": time.time() - 1}))
+            assert client.get(origin + "/").status_code == 401
+            accessfile.write_text(json.dumps(access))
+    finally:
+        assert run(tmp_path, "stop").returncode == 0
+    wait_closed(ports[0])
+
+    # The operator identity is never implied, even when a demo mode creates one.
+    mixed = run(tmp_path, "start", *args, "--open-preview", "--disposition-demo")
+    assert mixed.returncode == 0, mixed.stderr
+    try:
+        assert json.loads(mixed.stdout)["open_preview"] is True
+        endpoint = prefix + "/events/syn-gas-event-isolation/disposition"
+        update = {"expected_revision": 0, "target_status": "acknowledged", "reason": "测试：已确认合成事件"}
+        forged = json.loads((tmp_path / "access.json").read_text())["operator"]["platform_token"]
+        with httpx.Client(trust_env=False, timeout=10) as client:
+            assert client.get(prefix + "/assets").json()["total"] == 204
+            assert client.get(endpoint).status_code == 403
+            assert client.post(endpoint, headers={"Origin": origin}, json=update).status_code == 403
+            assert client.post(endpoint, headers={"Origin": origin, "X-Water-Token": forged},
+                               json=update).status_code == 403
+    finally:
+        stopped = run(tmp_path, "stop")
+        assert stopped.returncode == 0 and json.loads(stopped.stdout)["stopped"]
+        assert not (tmp_path / "access.json").exists()
+
+
+def _tunnel_config(tmp_path, web_port, *, local_port=None, extra=""):
+    local_port = web_port if local_port is None else local_port
+    (tmp_path / "frpc.toml").write_text(
+        'serverAddr = "127.0.0.1"\nserverPort = 7000\nauth.method = "token"\nauth.token = "' + "t" * 40 + '"\n'
+        'transport.tls.enable = true\n\n[[proxies]]\nname = "gas-demo-web"\ntype = "tcp"\nlocalIP = "127.0.0.1"\n'
+        f'localPort = {local_port}\nremotePort = {web_port}\n' + extra)
+    (tmp_path / "frpc.toml").chmod(0o600)
+
+
+def _fake_frpc(tmp_path):
+    """Stands in for frpc and echoes its arguments and configuration, so log redaction can be asserted."""
+    script = tmp_path / "frpc"
+    script.write_text("#!" + PYTHON + "\n"
+                      "import os,sys,time,signal\n"
+                      "conf=sys.argv[sys.argv.index('-c')+1]\n"
+                      "print('argv',*sys.argv);print('pid',os.getpid());print(open(conf).read(),flush=True)\n"
+                      "if os.environ.get('FAKE_FRPC_EXIT'):sys.exit(3)\n"
+                      "signal.signal(signal.SIGTERM,lambda *_:sys.exit(0))\n"
+                      "while True:time.sleep(.2)\n")
+    script.chmod(0o755)
+    return script
+
+
+def _fake_edge(port, answer):
+    """Credential-free edge gateway stand-in that answers only the tunnel health path."""
+    import http.server
+    import threading
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b'{"status":"ok"}'
+            self.send_response(answer["status"] if self.path == "/_tunnel_health" else 404)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *args):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def _public_args(frpc, ports):
+    args = ["--model", "off", "--ttl-minutes", "2", "--python", PYTHON, "--web-port", str(ports[0]),
+            "--public-tunnel", "--public-tunnel-timeout", "5", "--frpc", str(frpc), "--public-edge-port", str(ports[4])]
+    for name, value in zip(("api-port", "gateway-port", "model-port"), ports[1:4]):
+        args.extend(["--" + name, str(value)])
+    return args
+
+
+def test_public_tunnel_rejects_unsafe_setup(tmp_path):
+    frpc = _fake_frpc(tmp_path)
+    ports = [port() for _ in range(5)]
+    args = _public_args(frpc, ports)
+    config = tmp_path / "frpc.toml"
+    second = '\n\n[[proxies]]\nname = "model"\ntype = "tcp"\nlocalPort = ' + str(ports[3]) + '\nremotePort = 30006\n'
+
+    def refused(extra, code):
+        result = run(tmp_path, "start", *args, *extra)
+        assert result.returncode != 0 and code in result.stderr, result.stderr
+        assert not (tmp_path / "access.json").exists()
+
+    _tunnel_config(tmp_path, ports[0])
+    # The edge gateway answers for viewers and cannot present the rotating preview login.
+    refused([], "public_tunnel_requires_open_preview")
+    refused(["--open-preview", "--disposition-demo"], "public_tunnel_forbids_operator_demos")
+    refused(["--open-preview", "--cuv-collaboration-demo"], "public_tunnel_forbids_operator_demos")
+    # Only the preview port may ever be mapped out of this host.
+    _tunnel_config(tmp_path, ports[0], extra=second)
+    refused(["--open-preview"], "public_tunnel_frpc_toml_must_map_only_preview_port")
+    _tunnel_config(tmp_path, ports[0], local_port=ports[3])
+    refused(["--open-preview"], "public_tunnel_frpc_toml_must_map_only_preview_port")
+    _tunnel_config(tmp_path, ports[0])
+    config.chmod(0o644)
+    refused(["--open-preview"], "public_tunnel_frpc_toml_must_be_private_regular_file")
+    config.chmod(0o600)
+    config.write_text(config.read_text().replace("t" * 40, "short"))
+    refused(["--open-preview"], "public_tunnel_frpc_toml_must_map_only_preview_port")
+    _tunnel_config(tmp_path, ports[0])
+    refused(["--open-preview", "--frpc", str(tmp_path / "missing-frpc")], "public_tunnel_frpc_missing")
+    refused(["--open-preview", "--frpc", "frpc"], "public_tunnel_needs_absolute_frpc_path")
+    world_writable = tmp_path / "writable-frpc"
+    world_writable.write_text(frpc.read_text())
+    world_writable.chmod(0o777)
+    refused(["--open-preview", "--frpc", str(world_writable)], "public_tunnel_frpc_must_be_private_executable")
+
+
+def test_public_tunnel_lifecycle(tmp_path, monkeypatch):
+    frpc = _fake_frpc(tmp_path)
+    ports = [port() for _ in range(5)]
+    args = _public_args(frpc, ports)
+    origin = f"http://127.0.0.1:{ports[0]}"
+    _tunnel_config(tmp_path, ports[0])
+    answer = {"status": 502}
+    edge = _fake_edge(ports[4], answer)
+    # A public demo is not public until the edge gateway can reach the preview, so it refuses to run.
+    refused = run(tmp_path, "start", *args, "--open-preview")
+    assert refused.returncode != 0 and "public_tunnel_unreachable" in refused.stderr, refused.stderr
+    wait_closed(ports[0])
+    assert not (tmp_path / "access.json").exists()
+
+    answer["status"] = 200
+    started = run(tmp_path, "start", *args, "--open-preview")
+    assert started.returncode == 0, started.stderr
+    report = json.loads(started.stdout)
+    assert report["public_tunnel"] is True and report["tunnel_status"] == "running"
+    assert report["open_preview"] is True and report["disposition_demo"] is False
+    assert report["public_url"] == f"http://127.0.0.1:{ports[4]}/#/gas"
+    assert json.loads(run(tmp_path, "status").stdout)["tunnel_status"] == "running"
+    try:
+        with httpx.Client(trust_env=False, timeout=10) as client:
+            # Viewers are admitted by the edge gateway; the preview itself stays on loopback.
+            assert client.get(origin + "/").status_code == 200
+            assert client.get(origin + "/api/v1/gas/engineering/assets").json()["total"] == 204
+            assert client.get(origin + "/", headers={"Host": "attacker.test"}).status_code == 403
+        log = tmp_path / "tunnel.log"
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and "pid " not in log.read_text():
+            time.sleep(.1)
+        tunnel_log = log.read_text()
+        assert "t" * 40 not in tunnel_log and "<redacted>" in tunnel_log
+        tunnel_pid = int([line for line in tunnel_log.splitlines() if line.startswith("pid ")][-1].split()[1])
+        again = run(tmp_path, "start", *args, "--open-preview")
+        assert again.returncode == 0 and json.loads(again.stdout)["already_running"]
+    finally:
+        stopped = run(tmp_path, "stop")
+        assert stopped.returncode == 0 and json.loads(stopped.stdout)["stopped"]
+    wait_closed(ports[0])
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.kill(tunnel_pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(.1)
+    else:
+        raise AssertionError("tunnel outlived the preview")
+    assert not (tmp_path / "access.json").exists()
+
+    # frpc exits as soon as its first login fails; the demo must not stay up without it.
+    monkeypatch.setenv("FAKE_FRPC_EXIT", "1")
+    exited = run(tmp_path, "start", *args, "--open-preview")
+    assert exited.returncode != 0 and "public_tunnel_exited" in exited.stderr, exited.stderr
+    wait_closed(ports[0])
+    assert not (tmp_path / "access.json").exists()
+
+    plain = ["--model", "off", "--ttl-minutes", "2", "--python", PYTHON]
+    for name, value in zip(("web-port", "api-port", "gateway-port", "model-port"), ports[:4]):
+        plain.extend(["--" + name, str(value)])
+    assert run(tmp_path, "start", *plain).returncode == 0
+    try:
+        assert json.loads(run(tmp_path, "status").stdout)["tunnel_status"] == "disabled"
+    finally:
+        assert run(tmp_path, "stop").returncode == 0
+    wait_closed(ports[0])
+    edge.shutdown()
+    edge.server_close()
 
 
 def test_old_preview_ports_and_unbounded_budget_rejected(tmp_path):

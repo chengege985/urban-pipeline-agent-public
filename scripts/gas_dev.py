@@ -12,12 +12,14 @@ import secrets
 import re
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
 import time
+import tomllib
 from urllib.request import ProxyHandler, Request, build_opener
 
 REPO=Path(__file__).resolve().parents[1]
@@ -30,7 +32,22 @@ GATEWAY_SOURCE_FILES = {
     "gateway/static/admin.js": "d93fea64435d8c693591deb84ed5a0ba9f235cdfe508a71b6f2a0fd3ce49cfbc",
     "gateway/static/index.html": "2b9c6e12216e11c55d1bcb82d2d898aa337629a8888a7267fee5a9ddf831121c",
 }
-MODEL_METADATA={'config.json': '191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab', 'model.safetensors.index.json': '77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df', 'tokenizer_config.json': 'b11349aafa7cdc6a320767cf7ceb29ed82f7eda5d65e8e0819e76f0ce947bf27'}
+MODEL_METADATA_BY_ID={
+    "Qwen3.8-27B": {
+        'config.json': '191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab',
+        'model.safetensors.index.json': '77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df',
+        'tokenizer_config.json': 'b11349aafa7cdc6a320767cf7ceb29ed82f7eda5d65e8e0819e76f0ce947bf27',
+    },
+    "Qwen3.6-35B-A3B": {
+        'config.json': '93a4693fa9d8392fbfccd4b3c9873f4bfdcb14fdede978b123d07d19675efe99',
+        'model.safetensors.index.json': '41b9356101ebf8e7519e150dc811f80c4226e727301fbb032b890f006ed0be83',
+        'tokenizer_config.json': '5186f0defcd7f232382c7f0aebcd2252d073bb921ab240e407b7ae8745d2b29b',
+    },
+}
+MODEL_LAYOUT_BY_ID={
+    "Qwen3.8-27B": {"shards": 18, "bytes": 55563006776, "model_type": "qwen3_5"},
+    "Qwen3.6-35B-A3B": {"shards": 26, "bytes": 71903776776, "model_type": "qwen3_5_moe"},
+}
 RESERVED={24073,24081}
 stop_event=threading.Event()
 loopback_http=build_opener(ProxyHandler({}))
@@ -96,7 +113,7 @@ def service_checks(cfg):
     try:
         subprocess.run(
             [cfg["python"], "-c", "import uvicorn, httpx, fastapi, pydantic"],
-            check=True, capture_output=True, timeout=15,
+            check=True, capture_output=True, timeout=60,
         )
         checks["python_imports"] = True
     except (OSError, subprocess.SubprocessError):
@@ -186,13 +203,21 @@ def model_checks(cfg):
             checks["gateway_identity"]=head==GATEWAY_SHA and clean
         except (OSError,subprocess.SubprocessError):checks["gateway_identity"]=False
     try:
+        model_id = cfg.get("model_id", "Qwen3.8-27B")
+        metadata = MODEL_METADATA_BY_ID.get(model_id)
+        layout = MODEL_LAYOUT_BY_ID.get(model_id)
+        checks["model_identity"] = metadata is not None and layout is not None
         m=Path(cfg["model_dir"])
         idx=json.loads((m/"model.safetensors.index.json").read_text())
         shards=set(idx["weight_map"].values())
-        checks["weights"]=len(shards)==18 and all((m/n).is_file() and (m/n).stat().st_size>0 for n in shards)
-        checks["weight_bytes"]=sum((m/n).stat().st_size for n in shards)==55563006776
-        checks["model_metadata"]=all(hashlib.sha256((m/n).read_bytes()).hexdigest()==sha for n,sha in MODEL_METADATA.items())
-        checks["model_config"]=json.loads((m/"config.json").read_text()).get("model_type")=="qwen3_5"
+        checks["weights"]=bool(layout) and len(shards)==layout["shards"] and all(
+            (m/n).is_file() and (m/n).stat().st_size>0 for n in shards
+        )
+        checks["weight_bytes"]=bool(layout) and sum((m/n).stat().st_size for n in shards)==layout["bytes"]
+        checks["model_metadata"]=bool(metadata) and all(
+            hashlib.sha256((m/n).read_bytes()).hexdigest()==sha for n,sha in metadata.items()
+        )
+        checks["model_config"]=bool(layout) and json.loads((m/"config.json").read_text()).get("model_type")==layout["model_type"]
     except (OSError,ValueError,KeyError):checks["weights"]=False
     try:
         smi = ["/usr/local/PPU_SDK/ppu-smi/bin/ppu-smi"]
@@ -211,7 +236,7 @@ def model_checks(cfg):
             # Verify the effective mask and that the selected CUDA device is idle.
             probe += "; assert torch.cuda.device_count() == 1; free,total = torch.cuda.mem_get_info(0); assert free * 10 >= total * 9"
         subprocess.run(["bash","-c",'source /usr/local/PPU_SDK/envsetup.sh >/dev/null 2>&1; export PATH=/usr/local/bin:$PATH; exec "$@"',
-            "gas-doctor",cfg["model_python"],"-c",probe],check=True,capture_output=True,timeout=20,env=model_environment(cfg))
+            "gas-doctor",cfg["model_python"],"-c",probe],check=True,capture_output=True,timeout=60,env=model_environment(cfg))
         checks["model_imports"]=True
     except (OSError,subprocess.SubprocessError):checks["model_imports"]=False
     return checks
@@ -261,6 +286,56 @@ def preview_identity(username, *, actor_id=None):
     }
 
 
+TUNNEL_HOST=re.compile(r"^[A-Za-z0-9.-]{1,253}$")
+TUNNEL_HEALTH_PATH="/_tunnel_health"
+
+def tunnel_settings(root,cfg):
+    """Accept only the one public mapping: the preview port, loopback, TLS and a private token."""
+    path=root/"frpc.toml"
+    try:info=path.lstat()
+    except OSError:raise RuntimeError("public_tunnel_needs_private_frpc_toml") from None
+    if not stat.S_ISREG(info.st_mode) or info.st_mode&0o077 or not 0<info.st_size<=64_000:
+        raise RuntimeError("public_tunnel_frpc_toml_must_be_private_regular_file")
+    try:settings=tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError,ValueError):raise RuntimeError("public_tunnel_frpc_toml_invalid") from None
+    proxies=settings.get("proxies");auth=settings.get("auth")
+    single=(isinstance(proxies,list) and len(proxies)==1 and isinstance(proxies[0],dict))
+    allowed=(single and proxies[0].get("type")=="tcp" and proxies[0].get("localIP") in (None,"127.0.0.1")
+        and proxies[0].get("localPort")==cfg["web_port"] and isinstance(proxies[0].get("remotePort"),int))
+    tls=settings.get("transport",{})
+    if isinstance(tls,dict):tls=tls.get("tls",{})
+    if not isinstance(tls,dict):tls={}
+    if not (allowed and isinstance(settings.get("serverAddr"),str) and TUNNEL_HOST.fullmatch(settings["serverAddr"])
+        and isinstance(settings.get("serverPort"),int) and 1024<=settings["serverPort"]<=65535
+        and isinstance(auth,dict) and isinstance(auth.get("token"),str) and len(auth["token"])>=32
+        and auth.get("method")=="token" and tls.get("enable") is True):
+        raise RuntimeError("public_tunnel_frpc_toml_must_map_only_preview_port")
+    return settings
+
+def tunnel_token(root):
+    # frpc is not expected to echo its token; redact it from the drained log regardless.
+    try:return tomllib.loads((root/"frpc.toml").read_text(encoding="utf-8")).get("auth",{}).get("token","")
+    except (OSError,ValueError,AttributeError):return ""
+
+def tunnel_reachable(cfg):
+    # The edge gateway answers this path without credentials only when nginx -> frps -> frpc -> preview works.
+    url=f"http://{cfg['public_server']}:{cfg['public_edge_port']}{TUNNEL_HEALTH_PATH}"
+    try:
+        with loopback_http.open(Request(url),timeout=6) as response:return response.status==200
+    except (OSError,ValueError):return False
+
+
+def preview_reachable(root, cfg):
+    """Require the local API and static preview before starting the public tunnel."""
+    try:
+        health = request(f"http://127.0.0.1:{cfg['api_port']}/health", timeout=3)
+        if health.get("status") != "ok":
+            return False
+        with loopback_http.open(Request(f"http://127.0.0.1:{cfg['web_port']}/"), timeout=3) as response:
+            return response.status == 200
+    except (OSError, ValueError, KeyError):
+        return False
+
 def drain(root,pipe,name):
     fd=os.open(root/(name+".log"),os.O_WRONLY|os.O_CREAT|os.O_APPEND,0o600)
     with os.fdopen(fd,"a",buffering=1) as out:
@@ -271,7 +346,7 @@ def drain(root,pipe,name):
                 profiles = (access, access.get("operator"))
                 keys.extend(profile.get(key, "") for profile in profiles if isinstance(profile, dict)
                             for key in ("password", "platform_token"))
-            for key in keys:
+            for key in [*keys, tunnel_token(root)]:
                 if key:line=line.replace(key,"<redacted>")
             out.write(line)
     pipe.close()
@@ -285,6 +360,9 @@ def spawn(root,cfg,name,state):
         # Use only the approved existing SDK environment; secrets never in shell arguments.
         args=["bash","-c",'source /usr/local/PPU_SDK/envsetup.sh >/dev/null 2>&1; export PATH=/usr/local/bin:$PATH; exec "$@"',
               "gas-model",cfg["model_python"],"-u",child_script,name,str(root)]
+    if name=="tunnel":
+        # The validated preview mapping is the only thing that may leave this host; the token stays in its private file.
+        args=[cfg["frpc"],"-c",str(root/"frpc.toml")]
     p=subprocess.Popen(args,env=env,start_new_session=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
     row={**identity(p.pid),"component":name,"group_owner":os.getpid()};state["children"].append(row);write_json(root/"state.json",state)
     threading.Thread(target=drain,args=(root,p.stdout,name),daemon=True).start()
@@ -318,6 +396,34 @@ def supervisor(root):
         children["services"]=spawn(root,cfg,"services",state)
         state["status"]="running";write_json(root/"state.json",state)
         event(root,"started",ports={n:cfg[n] for n in ("web_port","api_port","model_port","gateway_port")},ttl_minutes=cfg["ttl_minutes"])
+        if cfg.get("public_tunnel"):
+            # Do not start frpc until both local services are ready. This avoids a cold-start
+            # race where frpc checks the preview before the web/API child has bound its ports.
+            deadline = time.monotonic() + cfg.get("public_tunnel_timeout", 120)
+            while not stop_event.is_set() and time.monotonic() < deadline:
+                if children["services"].poll() is not None:
+                    raise RuntimeError("preview_process_exited")
+                if preview_reachable(root, cfg):
+                    break
+                time.sleep(.5)
+            else:
+                if stop_event.is_set():return
+                raise RuntimeError("public_tunnel_unreachable")
+            # A public demo is only public once the edge gateway can reach the preview through the tunnel.
+            children["tunnel"]=spawn(root,cfg,"tunnel",state)
+            deadline=time.monotonic() + cfg.get("public_tunnel_timeout", 120)
+            while not stop_event.is_set() and time.monotonic()<deadline:
+                if children["tunnel"].poll() is not None:raise RuntimeError("public_tunnel_exited")
+                if tunnel_reachable(cfg):break
+                time.sleep(.5)
+            else:
+                if stop_event.is_set():return
+                raise RuntimeError("public_tunnel_unreachable")
+            # frpc that fails its first login exits at once; never report a tunnel that is already gone.
+            time.sleep(1)
+            if children["tunnel"].poll() is not None:raise RuntimeError("public_tunnel_exited")
+            state["tunnel_status"]="running";write_json(root/"state.json",state)
+            event(root,"tunnel_status",status="running")
         if cfg["model"] != "off":
             try:
                 recover_gateway(root,cfg)
@@ -328,6 +434,7 @@ def supervisor(root):
                 return
             if children["services"].poll() is not None:
                 raise RuntimeError("preview_process_exited")
+            if "tunnel" in children and children["tunnel"].poll() is not None:raise RuntimeError("public_tunnel_exited")
             if all(checks.values()):
                 children["model"] = spawn(root, cfg, "model", state)
                 children["gateway"] = spawn(root, cfg, "gateway", state)
@@ -339,9 +446,16 @@ def supervisor(root):
                     state["error"] += "; busy ports " + ", ".join(map(str,busy_ports(cfg,("model_port","gateway_port"))))
                 write_json(root/"state.json",state)
                 event(root,"model_degraded",checks=checks)
-        key_ready=False
+        key_ready=False;tunnel_checked=0
         while not stop_event.wait(.5) and time.time()<state["expires_at"]:
             if children["services"].poll() is not None:raise RuntimeError("preview_process_exited")
+            # A live frpc reconnects by itself; an exited one ends the public demo rather than hiding the loss.
+            if "tunnel" in children and children["tunnel"].poll() is not None:raise RuntimeError("public_tunnel_exited")
+            if cfg.get("public_tunnel") and "tunnel" in children and time.time()-tunnel_checked>30:
+                tunnel_checked=time.time()
+                level="running" if tunnel_reachable(cfg) else "unreachable"
+                if state.get("tunnel_status")!=level:
+                    state["tunnel_status"]=level;write_json(root/"state.json",state);event(root,"tunnel_status",status=level)
             for name in ("model","gateway"):
                 if name in children and children[name].poll() is not None:
                     state["model_status"]="unavailable"
@@ -363,7 +477,7 @@ def supervisor(root):
                         fd=os.open(root/"gas-client.token",os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
                         with os.fdopen(fd,"w") as f:f.write(created["key"])
                         key_ready=True;state["model_status"]="ready";write_json(root/"state.json",state)
-                        event(root,"model_ready",model="Qwen3.8-27B")
+                        event(root,"model_ready",model=cfg.get("model_id", "Qwen3.8-27B"))
                 except (OSError,ValueError,KeyError):pass
                 if time.time()-state["started_at"]>cfg.get("model_start_timeout",480) and not key_ready:
                     for name in ("model","gateway"):
@@ -391,7 +505,7 @@ def supervisor(root):
                 state["ppu_memory"]=gpu;write_json(root/"state.json",state)
                 event(root,"resource_sample",resources=resources,ppu_memory=gpu);last_resource=time.time()
     except Exception as exc:
-        state["error"] = "supervisor_error: " + (str(exc) if str(exc) == "preview_process_exited" else type(exc).__name__)
+        state["error"] = "supervisor_error: " + (str(exc) if str(exc) in ("preview_process_exited", "public_tunnel_exited", "public_tunnel_unreachable") else type(exc).__name__)
         event(root,"supervisor_error",error_code=state["error"])
     finally:
         kill_children(state)
@@ -435,6 +549,11 @@ def status(root,cfg):
         "model_status": "unavailable",
         "disposition_demo": bool(cfg.get("disposition_demo")),
         "cuv_collaboration_demo": bool(cfg.get("cuv_collaboration_demo")),
+        "open_preview": bool(cfg.get("open_preview")),
+        "public_tunnel": bool(cfg.get("public_tunnel")),
+        "tunnel_status": ((state.get("tunnel_status") or "starting") if running else "stopped") if cfg.get("public_tunnel") else "disabled",
+        "public_url": (f"http://{cfg['public_server']}:{cfg['public_edge_port']}/#/gas"
+                       if cfg.get("public_tunnel") and cfg.get("public_server") else None),
         "model_ppu": cfg.get("model_ppu"),
         "qwen_status": "stopped",
         "resources": state.get("resources",[]) if running else [],
@@ -455,13 +574,23 @@ def status(root,cfg):
     except (OSError,ValueError,KeyError):
         pass
     try:
-        health = request(f"http://127.0.0.1:{cfg['api_port']}/api/v1/gas/engineering/agent/health",
-                         headers={"X-Water-Token":access["platform_token"]},timeout=3)
+        # During PPU warm-up the API child may accept connections a moment
+        # before it answers; retry briefly so status does not flap to
+        # "unavailable" while the lifecycle is still "starting".
+        for attempt in range(3):
+            try:
+                health = request(f"http://127.0.0.1:{cfg['api_port']}/api/v1/gas/engineering/agent/health",
+                                 headers={"X-Water-Token":access["platform_token"]},timeout=3)
+                break
+            except (OSError, ValueError):
+                if attempt == 2:
+                    raise
+                time.sleep(.2)
         result["fastapi"] = "running"
         result["agent"] = health
         result["agent_status"] = health.get("tools_status","unavailable")
         result["model_status"] = health.get("model_status","unavailable")
-        result["model_id"] = "Qwen3.8-27B" if result["model_status"] == "ready" else None
+        result["model_id"] = cfg.get("model_id") if result["model_status"] == "ready" else None
         result["inference_source"] = "local_ppu_via_pinned_gateway" if result["model_id"] else "local_rule_not_llm"
     except (OSError,ValueError,KeyError):
         pass
@@ -511,20 +640,28 @@ def stop_runtime(root):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command",choices=["doctor","start","status","stop","credentials","supervise","reap"])
+    parser.add_argument("command",choices=["doctor","start","status","stop","credentials","supervise","run","reap"])
     parser.add_argument("--runtime",type=Path,default=Path("/nix/wpn-gas-fastdev06-runtime"))
     parser.add_argument("--python",default="/tmp/gas-fix21-venv/bin/python")
     parser.add_argument("--model-python",default="/usr/local/bin/python3")
     parser.add_argument("--gateway-repo", default=str(REPO),
                         help="gateway source checkout (defaults to the pinned source in this repository)")
     parser.add_argument("--model-dir",default="/workdata/VLM/models/Qwen3.8-27B")
+    parser.add_argument("--model-id",default=os.getenv("WPN_GAS_DEMO_MODEL_ID", "Qwen3.8-27B"))
+    parser.add_argument("--model-timeout",type=float,default=float(os.getenv("WPN_GAS_MODEL_TIMEOUT", "30")))
     parser.add_argument("--model",choices=["auto","off"],default="auto")
     parser.add_argument("--model-ppu", type=int, help="use only this idle physical PPU for private Qwen inference")
     parser.add_argument("--disposition-demo", action="store_true", help="enable local synthetic disposition")
     parser.add_argument("--cuv-collaboration-demo", action="store_true", help="enable local synthetic CUV review")
+    parser.add_argument("--open-preview", action="store_true", help="admit loopback visitors as the read-only identity without a login")
+    parser.add_argument("--public-tunnel", action="store_true", help="expose the preview through the approved edge gateway tunnel")
+    parser.add_argument("--frpc", default="", help="absolute path of a private frpc executable, required with --public-tunnel")
+    parser.add_argument("--public-edge-port", type=int, default=8083, help="edge gateway port answering /_tunnel_health")
     parser.add_argument("--credential-role", choices=["reader", "operator"], default="reader")
     parser.add_argument("--ttl-minutes",type=int,default=60)
     parser.add_argument("--model-start-timeout",type=int,default=480)
+    parser.add_argument("--public-tunnel-timeout",type=int,default=120,
+                        help="seconds to wait for local preview and public edge health")
     for name,default in [("web-port",24673),("api-port",24681),("gateway-port",24695),("model-port",30006)]:
         parser.add_argument("--"+name,type=int,default=default)
     args=parser.parse_args()
@@ -534,13 +671,30 @@ def main():
         cfg.update(repo=str(REPO),source=subprocess.check_output(["git","rev-parse","HEAD"],cwd=REPO,text=True).strip())
         ports=[cfg[n] for n in ("web_port","api_port","gateway_port","model_port")]
         if len(set(ports))!=4 or any(p in RESERVED or not 1024<=p<=65535 for p in ports):raise RuntimeError("ports invalid or reserved")
-        if not 1<=args.ttl_minutes<=180:raise RuntimeError("TTL must be 1..180 minutes")
+        # A public demo may run for a bounded multi-day window; anything else keeps
+        # the original short development TTL unless the operator opts in explicitly.
+        ttl_limit = 10080 if os.getenv("WPN_GAS_DEMO_ALLOW_LONG") == "1" else 180
+        if not 1<=args.ttl_minutes<=ttl_limit:
+            raise RuntimeError(f"TTL must be 1..{ttl_limit} minutes")
         if not 1<=args.model_start_timeout<=900:raise RuntimeError("model-start-timeout must be 1..900 seconds")
+        if not 1<=args.public_tunnel_timeout<=600:raise RuntimeError("public-tunnel-timeout must be 1..600 seconds")
         if args.model_ppu is not None and args.model_ppu < 0:raise RuntimeError("model-ppu must be a non-negative index")
+        if args.public_tunnel:
+            # The edge gateway answers for the viewers; it can never present the rotating preview login.
+            if not args.open_preview:raise RuntimeError("public_tunnel_requires_open_preview")
+            if args.disposition_demo or args.cuv_collaboration_demo:raise RuntimeError("public_tunnel_forbids_operator_demos")
+            if not 1024<=args.public_edge_port<=65535:raise RuntimeError("public edge port must be 1024..65535")
+            binary=Path(args.frpc) if args.frpc else None
+            if binary is None or not binary.is_absolute():raise RuntimeError("public_tunnel_needs_absolute_frpc_path")
+            try:info=binary.stat()
+            except OSError:raise RuntimeError("public_tunnel_frpc_missing") from None
+            if not stat.S_ISREG(info.st_mode) or not os.access(binary,os.X_OK) or info.st_mode&0o022:
+                raise RuntimeError("public_tunnel_frpc_must_be_private_executable")
+            cfg["public_server"]=tunnel_settings(root,cfg)["serverAddr"]
         if args.command=="supervise":supervisor(root);return
         if args.command=="reap":reap(root);return
         lock=os.open(root/"control.lock",os.O_RDWR|os.O_CREAT,0o600)
-        with os.fdopen(lock,"w"):
+        with os.fdopen(lock,"w") as control_lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             old=read_json(root/"state.json")
             if args.command=="doctor":
@@ -565,9 +719,11 @@ def main():
                 active = status(root,cfg)
                 if active["source"] != cfg["source"]:
                     raise RuntimeError("another source revision already owns this runtime")
-                for flag in ("disposition_demo", "cuv_collaboration_demo", "model_ppu"):
+                for flag in ("disposition_demo", "cuv_collaboration_demo", "model_ppu", "open_preview", "public_tunnel"):
                     if active[flag] != cfg[flag]:
                         raise RuntimeError("active preview mode differs; stop before changing " + flag)
+                if cfg.get("public_tunnel") and active["tunnel_status"] != "running":
+                    raise RuntimeError("public tunnel is not reachable; stop before restarting")
                 if active["frontend"] != "running" or active["fastapi"] != "running":
                     raise RuntimeError("supervisor is active but preview or FastAPI is unavailable")
                 print(json.dumps({"already_running":True,**active},ensure_ascii=False))
@@ -585,9 +741,21 @@ def main():
                 raise RuntimeError("required preview dependency/port check failed: " + json.dumps(checks))
             (root/"gas-client.token").unlink(missing_ok=True)
             write_json(root/"config.json",cfg)
+            if args.command=="run":
+                # Foreground mode for systemd: the supervisor owns this process, so
+                # Restart=always covers crashes and host reboots.
+                # Release the control lock first; a separate `stop` must be able to
+                # take it while this process keeps supervising its children.
+                fcntl.flock(control_lock, fcntl.LOCK_UN)
+                control_lock.close()
+                event(root,"foreground_run_started",source=cfg["source"])
+                supervisor(root)
+                return
             p=subprocess.Popen([cfg["python"],str(Path(__file__).resolve()),"supervise","--runtime",str(root)],
                 start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-            deadline = time.monotonic()+40
+            # FUSE-backed work dirs and a busy PPU host can make the first FastAPI
+            # import take well over a minute; the readiness probe itself stays strict.
+            deadline = time.monotonic()+90
             try:
                 while time.monotonic() < deadline:
                     state = read_json(root/"state.json")
@@ -595,7 +763,8 @@ def main():
                         raise RuntimeError(state.get("error") or "supervisor exited")
                     if state.get("supervisor",{}).get("pid")==p.pid and state.get("status")=="running":
                         result = status(root,cfg)
-                        if result["frontend"] == "running" and result["fastapi"] == "running":
+                        if (result["frontend"] == "running" and result["fastapi"] == "running"
+                                and (not cfg.get("public_tunnel") or state.get("tunnel_status") == "running")):
                             access = read_json(root/"access.json")
                             try:
                                 case = request(f"http://127.0.0.1:{cfg['api_port']}/api/v1/gas/cases/syn-gas-case-K-001",

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BrowserGasTransport, GasApiError, GasEngineeringApi, type GasTransport } from "../features/gas/engineeringApi";
+import { BrowserGasTransport, GasApiError, GasEngineeringApi, gasAssetPagePath, type GasTransport } from "../features/gas/engineeringApi";
 import type { GasAsset, GasEvent } from "../features/gas/contracts";
 import { GasAssetDetails, GasEventDetails, GasReadError } from "../features/gas/GasDetails";
 import { gasLocationReason, hasAuthorizedGasLocation, relatedAssetIds } from "../features/gas/presentation";
@@ -38,6 +38,16 @@ describe("燃气真实详情 GET 合同", () => {
     expect(result.items).toHaveLength(1);
     expect(result.total).toBe(204);
     expect(result.status).toBe("partial");
+  });
+  it("区县专题使用服务端 district_id 过滤资产页", async () => {
+    let path = "";
+    const api = new GasEngineeringApi({ async send(request) {
+      path = request.path;
+      return { status: 200, body: { status: "succeeded", data_mode: "synthetic", source_status: "synthetic_fixture", validation_status: "not_business_validated", items: [], total: 0, limitations: [] } };
+    } });
+    await api.assets(undefined, { limit: 50, offset: 0, districtId: "500157" });
+    expect(path).toBe("/api/v1/gas/engineering/assets?limit=50&offset=0&district_id=500157");
+    expect(() => gasAssetPagePath({ districtId: "   " })).toThrow(RangeError);
   });
   it.each([[401, "unauthenticated"], [403, "forbidden"], [404, "not_found"], [503, "unavailable"], [500, "http"]] as const)("保留HTTP %i的独立失败语义", async (status, code) => {
     const api = new GasEngineeringApi(transport({ detail: "internal secret /private/path" }, status));

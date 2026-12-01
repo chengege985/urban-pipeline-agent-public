@@ -50,6 +50,7 @@ export function GasAssetDirectory({ route, resource, index, allTotal, selectedAs
     <p className="gas-directory-progress" role="status" data-testid="gas-asset-page-progress">
       本页已加载 {loaded ?? "—"} / 总记录 {total ?? "未知"}；第 {route.assetPage} / {pages ?? "—"} 页
       {loaded ? `，当前记录 ${offset + 1}–${offset + loaded}` : ""}。
+      <span> {route.gasDistrictId ? `当前区县作用域：${route.gasDistrictId}。` : "当前作用域：重庆全市。"}</span>
       <span> total 保留当前服务端类型筛选口径，不表示独立设施数量。</span></p>
     {route.assetType === "valve" ? <p className="gas-notice">valve 是接口原始类型，同时包含阀门资产和阀门拓扑节点。请按“记录类别”区分；不能把筛选总记录数当作阀门资产数。</p> : null}
     {resource.status === "loading" ? <p className="gas-inline-empty" role="status">正在读取第 {route.assetPage} 页；不展示上一页记录…</p> : null}

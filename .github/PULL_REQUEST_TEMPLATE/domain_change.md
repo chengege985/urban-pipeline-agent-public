@@ -10,7 +10,7 @@ Describe the concrete trigger and resulting behavior.
 
 ## Validation
 
-List the actual 179 commit, test commands/results and SHA/Diff evidence.
+List the actual 53 commit, test commands/results and SHA/Diff evidence.
 Record unavailable services/assets as UNVERIFIED; do not copy historical pass counts.
 
 ## Data and semantics

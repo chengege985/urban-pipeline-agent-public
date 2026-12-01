@@ -81,12 +81,18 @@ def package(destination: Path, commit: str, *, profile: str = PROFILE) -> dict:
         dist = build / "dist"
         subprocess.run(
             ["npm", "run", "build:gas-demo", "--", "--outDir", str(dist)], cwd=REPO / "web",
-            env={**os.environ, "VITE_WATERPULSE_PLATFORM_URL": ""}, check=True,
+            env={**os.environ, "VITE_WATERPULSE_PLATFORM_URL": "",
+                 "VITE_WPN_SOURCE_COMMIT": commit, "VITE_WPN_SOURCE_TREE": tree}, check=True,
         )
         verify_source(commit, tree)
         product = json.loads((dist / "frontend-product.json").read_text())
         if product.get("edition") != "project" or product.get("waterRuntimeModuleCount") != 0:
             raise ValueError("release must contain the gas-only project build")
+        identity = json.loads((dist / "build-identity.json").read_text())
+        contract_path = "engineering/04_实施方案/02_接口与数据/openapi/waterpipnet-platform.openapi.json"
+        if (identity.get("sourceCommit") != commit or identity.get("sourceTree") != tree
+                or identity.get("contractSha256") != sha256(REPO / contract_path)):
+            raise ValueError("release build identity does not match source commit/tree/contract")
         frontend = build / "web-dist.tar.gz"
         _archive(dist, frontend)
         index_sha256 = sha256(dist / "index.html")

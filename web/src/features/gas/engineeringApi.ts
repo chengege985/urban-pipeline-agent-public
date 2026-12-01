@@ -29,7 +29,13 @@ import { gasSimulationCatalog, gasSimulationResult } from "./simulationContract"
 export interface GasTransport {
   send(request: { method: "GET" | "POST"; path: string; signal?: AbortSignal; body?: unknown }): Promise<{ status: number; body: unknown }>;
 }
-export interface GasAssetPageQuery { limit?: number; offset?: number; assetType?: GasAsset["asset_type"]; }
+export interface GasAssetPageQuery {
+  limit?: number;
+  offset?: number;
+  assetType?: GasAsset["asset_type"];
+  /** Restrict the server-side asset page to the currently selected district. */
+  districtId?: string;
+}
 export interface GasEventQuery { districtId?: string; status?: string; limit?: number; }
 export function gasEventQueryPath(query: GasEventQuery = {}): string {
   const params = new URLSearchParams();
@@ -57,6 +63,11 @@ export function gasAssetPagePath(query: GasAssetPageQuery = {}): string {
     || (query.assetType !== undefined && !GAS_ASSET_TYPES.includes(query.assetType))) throw new RangeError("Invalid bounded gas asset page query");
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (query.assetType) params.set("asset_type", query.assetType);
+  if (query.districtId !== undefined) {
+    const districtId = query.districtId.trim();
+    if (!districtId) throw new RangeError("Invalid districtId filter");
+    params.set("district_id", districtId);
+  }
   return `/api/v1/gas/engineering/assets?${params}`;
 }
 

@@ -43,11 +43,16 @@ def gateway_origin(value: str) -> str:
     return f"http://{parsed.netloc}"
 
 class LocalGasModel:
-    def __init__(self, origin: str, key: str, *, transport: httpx.BaseTransport | None = None, timeout: float=6.0):
+    def __init__(self, origin: str, key: str, *, transport: httpx.BaseTransport | None = None,
+                 timeout: float=6.0, model_id: str | None = None):
         self.origin=gateway_origin(origin)
         self._key=key
         self.transport=transport
         self.timeout=timeout
+        configured_model = model_id or os.getenv("GAS_AGENT_MODEL_ID", MODEL_ID)
+        if configured_model not in {MODEL_ID, "Qwen3.6-35B-A3B"}:
+            raise ModelUnavailable("model_identity_not_allowed")
+        self.model_id = configured_model
         self.calls=0
         self.elapsed_ms=0.0
         self.usage={"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}
@@ -65,7 +70,14 @@ class LocalGasModel:
                 raise ModelUnavailable("model_credential_permissions_invalid")
             key=p.read_text().strip()
             if not 20<=len(key)<=256: raise ModelUnavailable("model_credential_invalid")
-            return cls(os.environ["GAS_AGENT_GATEWAY_URL"],key)
+            model_id = os.getenv("GAS_AGENT_MODEL_ID", MODEL_ID)
+            try:
+                timeout = float(os.getenv("GAS_AGENT_MODEL_TIMEOUT", "6"))
+            except ValueError:
+                raise ModelUnavailable("model_timeout_config_invalid") from None
+            if not 1 <= timeout <= 120:
+                raise ModelUnavailable("model_timeout_config_invalid")
+            return cls(os.environ["GAS_AGENT_GATEWAY_URL"],key,model_id=model_id,timeout=timeout)
         except (KeyError,OSError,UnicodeError):
             raise ModelUnavailable("model_configuration_unavailable") from None
 
@@ -79,7 +91,9 @@ class LocalGasModel:
                 health=client.get(self.origin+"/health")
                 models=client.get(self.origin+"/v1/models")
             if health.status_code!=200 or models.status_code!=200:return False
-            return health.json().get("state")=="ready" and any(item.get("id")==MODEL_ID for item in models.json().get("data",[]))
+            return health.json().get("state")=="ready" and any(
+                item.get("id")==self.model_id for item in models.json().get("data",[])
+            )
         except (httpx.HTTPError,ValueError,AttributeError,TypeError):
             return False
 
@@ -89,7 +103,7 @@ class LocalGasModel:
             self.calls+=1
             with self._client() as client:
                 response=client.post(self.origin+"/v1/chat/completions",json={
-                    "model":MODEL_ID,"messages":[{"role":"system","content":system},
+                    "model":self.model_id,"messages":[{"role":"system","content":system},
                     {"role":"user","content":json.dumps(payload,ensure_ascii=False)}],
                     "temperature":0,"max_tokens":256,"stream":False,
                     "response_format":{"type":"json_object"},
@@ -98,7 +112,7 @@ class LocalGasModel:
                 raise ModelUnavailable({429:"model_rate_limited",504:"model_timeout"}.get(response.status_code,"model_upstream_unavailable"))
             data=response.json()
             if not isinstance(data,dict):raise ModelUnavailable("model_output_invalid")
-            if data.get("model")!=MODEL_ID:raise ModelUnavailable("model_identity_mismatch")
+            if data.get("model")!=self.model_id:raise ModelUnavailable("model_identity_mismatch")
             usage=data.get("usage",{})
             if not isinstance(usage,dict):raise ModelUnavailable("model_output_invalid")
             for name in self.usage:
@@ -144,3 +158,40 @@ class LocalGasModel:
         if not ids or any(isinstance(i,bool) or i<0 or i>=len(sentences) for i in ids):
             raise ModelUnavailable("model_explanation_not_grounded")
         return "\n".join(sentences[i] for i in dict.fromkeys(ids))
+
+    def chat(self, question: str) -> str:
+        """自由对话：用于未命中只读工具的一般问题，不替代业务数值通道。"""
+        started=time.monotonic()
+        try:
+            self.calls+=1
+            with self._client() as client:
+                response=client.post(self.origin+"/v1/chat/completions",json={
+                    "model":self.model_id,
+                    "messages":[
+                        {"role":"system","content":(
+                            "你是重庆燃气智能监管演示的智能助手。可以自由回答项目背景、业务解释、"
+                            "方法说明和一般咨询。涉及具体资产、事件或数值时，只能依据已核验工具结果；"
+                            "没有依据就明确说明不知道，不要编造。不得提供真实控制指令、关阀、派单、"
+                            "工单下发或未经授权的作业。回答使用中文，简洁准确。"
+                        )},
+                        {"role":"user","content":question},
+                    ],
+                    "temperature":0.3,
+                    "max_tokens":800,
+                    "stream":False,
+                })
+            if response.status_code!=200:
+                raise ModelUnavailable({429:"model_rate_limited",504:"model_timeout"}.get(response.status_code,"model_upstream_unavailable"))
+            data=response.json()
+            if not isinstance(data,dict):raise ModelUnavailable("model_output_invalid")
+            if data.get("model")!=self.model_id:raise ModelUnavailable("model_identity_mismatch")
+            content=data["choices"][0]["message"]["content"]
+            if not isinstance(content,str) or not content.strip():raise ModelUnavailable("model_output_invalid")
+            return content.strip()
+        except ModelUnavailable:raise
+        except httpx.TimeoutException:
+            raise ModelUnavailable("model_timeout") from None
+        except (httpx.HTTPError,ValueError,KeyError,IndexError,TypeError):
+            raise ModelUnavailable("model_response_unavailable") from None
+        finally:
+            self.elapsed_ms+=round((time.monotonic()-started)*1000,2)

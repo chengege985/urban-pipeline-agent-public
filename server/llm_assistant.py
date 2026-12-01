@@ -9,6 +9,7 @@ import ipaddress
 import json
 import os
 import re
+import uuid
 from urllib.parse import urlsplit
 from typing import Any
 
@@ -152,6 +153,26 @@ def _tool_record(call: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def _freeform_response(prose: str) -> dict[str, Any]:
+    """无可用工具事实时的自由文本回答；明确标注未核验，不进入业务数值通道。"""
+    return {
+        "id": f"agent-{uuid.uuid4().hex[:8]}",
+        "status": "succeeded",
+        "mode": "live",
+        "engine": "llm",
+        "answerOrigin": "llm_freeform",
+        "answer": prose,
+        "toolCalls": [],
+        "evidenceIds": [],
+        "limitations": [
+            *LIMITATIONS,
+            "以下为模型自由回答，未经工具或证据核验，不构成业务结论、数值依据或操作指令。",
+        ],
+        "suggestedQuestions": SUGGESTIONS,
+        "refused": False,
+    }
+
+
 def run_llm_assistant(
     dataset: dict[str, Any],
     question: str,
@@ -174,12 +195,14 @@ def run_llm_assistant(
             return None
     if os.getenv("COMPETITION_LLM_REQUIRE_API_KEY", "").strip().lower() in {"1", "true", "yes"} and not api_key:
         return None
-    model = os.getenv("COMPETITION_LLM_MODEL", "Qwen3.6-35B-A3B")
+    model = os.getenv("COMPETITION_LLM_MODEL", "Qwen3.8-27B")
     context = context or {}
     system = (
         "你是水脉守护比赛的合成演示助手。所有数据均为合成数据，不控制真实设施。"
-        "你只能使用提供的工具读取合成管段、情景和方案；不得编造数值，不得提供失效概率、"
-        "剩余寿命、水力计算或直接关阀/派单。回答使用中文，明确说明这是演示结果。"
+        "业务数值和业务结论只能来自提供的工具；不得编造数值，不得提供失效概率、"
+        "剩余寿命、水力计算或直接关阀/派单。"
+        "对于一般性解释、项目背景、方法说明等不需要业务数值的问题，可以直接用中文回答，"
+        "但必须说明这是演示性解释、未经工具核验。"
         "需要事实时先调用工具，引用工具返回的 evidenceIds。"
     )
     user = f"问题：{question}\n已确认、不可修改的上下文：{json.dumps(context, ensure_ascii=False)}"
@@ -214,10 +237,13 @@ def run_llm_assistant(
                 message = payload["choices"][0]["message"]
                 calls = message.get("tool_calls") or []
                 if not calls:
-                    # Output gate: free-form model prose is not authoritative business evidence.
-                    # The model selects tools; numeric claims are rendered from recomputed facts.
+                    # 业务数值仍只由确定性工具渲染；无可用工具事实时，
+                    # 允许模型自由文本回答，但必须标注未核验，不得冒充业务结论。
                     if not tool_results or not all(result.get("ok") for result in tool_results):
-                        return None
+                        prose = (message.get("content") or "").strip()
+                        if not prose:
+                            return None
+                        return _freeform_response(prose)
                     render_questions = {
                         "evaluate_demo_health": "解释评分",
                         "simulate_service_impact": "解释故障影响",

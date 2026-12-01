@@ -93,7 +93,7 @@ try {
     await panel.getByTestId("gas-agent-locate-action").click();
     await page.waitForFunction(()=>document.querySelectorAll(".gas-topology-edge.is-selected").length===7&&document.querySelectorAll(".gas-topology-node.is-selected").length===2);
     await page.getByRole("button",{name:/独立展开面板/}).click();
-    data=await query("目前支持哪些CUV分析？");
+    data=await query("当前有哪些能力和只读工具可用？");
     assert.deepEqual(new Set(data.tools[0].data.items.map(x=>x.status)),new Set(["ready_synthetic","unsupported","unavailable"]));
     data=await query("解释这个隔离事件");assert.equal(data.tools[0].data.event.event_id,"syn-gas-event-isolation");
     const file=resolve(out,label+"-agent-"+width+"x"+height+".png");await page.screenshot({path:file,fullPage:true});
@@ -112,7 +112,7 @@ try {
       await panel.getByRole("button",{name:"发送查询",exact:true}).click();
       await page.waitForTimeout(150);
       await mode("normal");
-      await panel.getByRole("button",{name:"目前支持哪些CUV分析？",exact:true}).click();
+      await panel.getByRole("button",{name:"当前有哪些能力和只读工具可用？",exact:true}).click();
       await panel.getByTestId("gas-agent-tool").filter({hasText:"capabilities.query"}).waitFor();
       const winning=await panel.getByTestId("gas-agent-result").getAttribute("data-request-id");
       await page.waitForTimeout(17500);

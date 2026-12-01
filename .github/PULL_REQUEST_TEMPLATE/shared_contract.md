@@ -14,7 +14,7 @@ State the affected request/response, compatibility and concrete consumer.
 
 ## Actual validation
 
-179 commit and baseline:
+53 commit and baseline:
 Commands and results:
 SHA/Diff:
 Windows bundle import / merge-base:

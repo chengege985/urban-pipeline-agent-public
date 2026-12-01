@@ -19,7 +19,9 @@ import sqlite3
 from urllib.parse import quote
 import uuid
 
-ROOT = Path(__file__).resolve().parents[2]
+from src.paths import project_root
+
+ROOT = project_root()
 COPY_DIRS = ("src", "ui", "tests", "configs", "outputs/baseline", "outputs/pipe_health",
              "experiments/baseline", "experiments/pipe_health", "data/synthetic")
 HASH_DIRS = ("01_原始材料", "02_核查证据/程序包", "02_核查证据/结构化记录")

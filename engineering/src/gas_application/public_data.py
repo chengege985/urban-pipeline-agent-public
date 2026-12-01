@@ -101,8 +101,79 @@ class PhmsaIncidentPage(PublicStrictModel):
     limitations: list[str] = Field(default_factory=list)
 
 
+class PhmsaCount(PublicStrictModel):
+    label: str
+    count: int
+    evidence_refs: list[str] = Field(default_factory=list)
+
+
+class PhmsaYearCount(PublicStrictModel):
+    year: int
+    count: int
+    evidence_refs: list[str] = Field(default_factory=list)
+
+
+class PhmsaAnalyticsResponse(PublicStrictModel):
+    dataset_id: Literal["US-PHMSA-INCIDENT"] = PHMSA_DATASET_ID
+    version: str
+    status: Literal["succeeded", "not_found", "unavailable"]
+    total_matched: int
+    filters: dict[str, str | int | None] = Field(default_factory=dict)
+    year_counts: list[PhmsaYearCount] = Field(default_factory=list)
+    category_counts: list[PhmsaCount] = Field(default_factory=list)
+    cause_counts: list[PhmsaCount] = Field(default_factory=list)
+    state_counts: list[PhmsaCount] = Field(default_factory=list)
+    missing_year: int
+    missing_cause: int
+    archive_evidence_refs: list[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+    analytics_sha256: str
+
+
+class PhmsaSimilarItem(PublicStrictModel):
+    record_id: str | None
+    year: int | None
+    event_date: str | None
+    operator: str | None
+    state: str | None
+    city: str | None
+    county: str | None
+    cause: str | None
+    commodity: str | None
+    source_category: PhmsaCategory
+    source_file: str
+    source_row: int
+    evidence_ref: str
+    matched_terms: list[str] = Field(default_factory=list)
+    match_score: int
+
+
+class PhmsaSimilarResponse(PublicStrictModel):
+    dataset_id: Literal["US-PHMSA-INCIDENT"] = PHMSA_DATASET_ID
+    version: str
+    status: Literal["succeeded", "not_found", "unavailable"]
+    query: str
+    total: int
+    items: list[PhmsaSimilarItem] = Field(default_factory=list)
+    evidence_refs: list[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+    query_sha256: str
+
+
+class DryadExperimentConditions(PublicStrictModel):
+    condition_kind: Literal["baseline", "gas_composition", "leak_rate", "leak_depth", "other"]
+    day_number: int | None = None
+    total_flow_slpm: float | None = None
+    leak_depth_m: float | None = None
+    composition_percent: dict[str, float] = Field(default_factory=dict)
+    source_text: str
+    source_line: int
+    evidence_ref: str
+
+
 class DryadExperimentSummary(PublicStrictModel):
     experiment_id: str
+    run_id: str
     filename: str
     member_sha256: str
     member_md5: str
@@ -112,6 +183,7 @@ class DryadExperimentSummary(PublicStrictModel):
     missing_counts: dict[str, int] = Field(default_factory=dict)
     sample_rows: list[dict[str, str]] = Field(default_factory=list)
     evidence_ref: str
+    conditions: DryadExperimentConditions | None = None
 
 
 class DryadQualityResponse(PublicStrictModel):
@@ -124,6 +196,37 @@ class DryadQualityResponse(PublicStrictModel):
     experiments: list[DryadExperimentSummary] = Field(default_factory=list)
     evidence_refs: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+
+
+class DryadSeriesPoint(PublicStrictModel):
+    row_number: int
+    timestamp: str | None = None
+    values: dict[str, str | None]
+    missing_fields: list[str] = Field(default_factory=list)
+    quality_flags: list[str] = Field(default_factory=list)
+
+
+class DryadExperimentSeries(PublicStrictModel):
+    dataset_id: Literal["US-DRYAD-CH4"] = DRYAD_DATASET_ID
+    version: str
+    status: Literal["succeeded", "partial", "not_found", "unavailable"]
+    experiment_id: str
+    run_id: str | None = None
+    filename: str | None = None
+    member_sha256: str | None = None
+    columns: list[str] = Field(default_factory=list)
+    timestamp_column: str | None = None
+    time_basis: Literal["dataset_local_unverified"] = "dataset_local_unverified"
+    timezone_status: Literal["unverified"] = "unverified"
+    parsed_timestamp_count: int = 0
+    unparsed_timestamp_count: int = 0
+    total_matched: int = 0
+    offset: int = 0
+    limit: int = 0
+    items: list[DryadSeriesPoint] = Field(default_factory=list)
+    evidence_refs: list[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+    series_sha256: str | None = None
 
 
 class PublicEvidenceReport(PublicStrictModel):
@@ -143,7 +246,10 @@ class PublicEvidenceReport(PublicStrictModel):
 class PublicAgentResult(PublicStrictModel):
     status: Literal["succeeded", "partial", "not_found", "unavailable"]
     dataset_id: str
-    tool_name: Literal["phmsa.incident.query", "dryad.experiment.query", "public.report.query"]
+    tool_name: Literal[
+        "phmsa.incident.query", "phmsa.analytics.query", "phmsa.similar.query",
+        "dryad.experiment.query", "dryad.series.query", "public.report.query",
+    ]
     facts: list[str] = Field(default_factory=list)
     data: dict[str, object] = Field(default_factory=dict)
     evidence_refs: list[str] = Field(default_factory=list)
@@ -169,6 +275,12 @@ _PHMSA_CAUSE_KEYS = ("CAUSE_TEXT", "CAUSE_IDENTIFIER", "CAUSE", "GEN_CAUSE_TXT",
 _PHMSA_COMMODITY_KEYS = ("COMMODITY_RELEASED_TYPE", "MATERIAL_LEAKED", "MATERIAL_LEAKED_OTHER", "COMMODITY", "COMM")
 _PHMSA_LAT_KEYS = ("LOCATION_LATITUDE", "LATITUDE", "FACILITY_LATITUDE")
 _PHMSA_LON_KEYS = ("LOCATION_LONGITUDE", "LONGITUDE", "FACILITY_LONGITUDE")
+_DRYAD_TIMESTAMP_KEYS = (
+    "Timestamp", "timestamp", "DateTime", "datetime", "Date Time", "date_time",
+)
+_DRYAD_DATE_KEYS = ("Date", "date", "DATE")
+_DRYAD_CLOCK_KEYS = ("Time", "time", "TIME")
+_DRYAD_MISSING = {"", "nan", "na", "n/a", "null", "none"}
 
 
 def _first(row: dict[str, str], keys: tuple[str, ...]) -> str | None:
@@ -199,6 +311,135 @@ def _canonical_sha(payload: object) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _clean_text(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return None if text.casefold() in _DRYAD_MISSING else text
+
+
+_DRYAD_README_LINE = re.compile(
+    r"^\*\s+(?P<filename>Experiment\\?_\d+\.UGGA\.MET\.[0-9-]+\.csv): "
+    r"Day\s+(?P<day>\d+)\s+data for\s+(?:a|the)\s+(?P<label>.+?),\s*"
+    r"(?P<flow>[0-9.]+)\s+slpm of total (?:natural gas \(NG\)|NG),\s*"
+    r"(?P<composition>.+?),\s*released at\s+(?P<depth>[0-9.]+)\s+m leak depth\.",
+    re.I,
+)
+_DRYAD_COMPOSITION = re.compile(
+    r"(?P<percent>[0-9]+(?:\.[0-9]+)?)\s*%\s*"
+    r"(?P<component>methane|CH4|ethane|C2H6|propane|C3H8|butane|C4H10|air)",
+    re.I,
+)
+
+
+def _dryad_condition_kind(label: str) -> Literal[
+    "baseline", "gas_composition", "leak_rate", "leak_depth", "other"
+]:
+    lowered = label.casefold()
+    if "baseline" in lowered:
+        return "baseline"
+    if "gas composition" in lowered:
+        return "gas_composition"
+    if "leak rate" in lowered:
+        return "leak_rate"
+    if "leak depth" in lowered:
+        return "leak_depth"
+    return "other"
+
+
+def _parse_dryad_conditions(
+    readme: str, *, readme_name: str, readme_sha256: str,
+) -> dict[str, DryadExperimentConditions]:
+    """Parse only the dataset's own experimental-design lines, with source evidence."""
+    parsed: dict[str, DryadExperimentConditions] = {}
+    for line_number, line in enumerate(readme.splitlines(), 1):
+        match = _DRYAD_README_LINE.match(line.strip())
+        if match is None:
+            continue
+        composition = {
+            item.group("component").upper().replace("METHANE", "CH4")
+            .replace("ETHANE", "C2H6").replace("PROPANE", "C3H8")
+            .replace("BUTANE", "C4H10"): float(item.group("percent"))
+            for item in _DRYAD_COMPOSITION.finditer(match.group("composition"))
+        }
+        filename = match.group("filename").replace("\\_", "_")
+        parsed[filename] = DryadExperimentConditions(
+            condition_kind=_dryad_condition_kind(match.group("label")),
+            day_number=int(match.group("day")),
+            total_flow_slpm=float(match.group("flow")),
+            leak_depth_m=float(match.group("depth")),
+            composition_percent=composition,
+            source_text=line.strip(),
+            source_line=line_number,
+            evidence_ref=f"dryad:{readme_name}:line:{line_number}:sha256:{readme_sha256}",
+        )
+    return parsed
+
+
+def _parse_dryad_timestamp(row: dict[str, object]) -> tuple[str | None, str | None]:
+    """Return an observed timestamp text and its source column without inventing time."""
+    for key in _DRYAD_TIMESTAMP_KEYS:
+        value = _clean_text(row.get(key))
+        if value:
+            return value, key
+    date_key = next((key for key in _DRYAD_DATE_KEYS if _clean_text(row.get(key))), None)
+    clock_key = next((key for key in _DRYAD_CLOCK_KEYS if _clean_text(row.get(key))), None)
+    if date_key and clock_key:
+        return f"{_clean_text(row.get(date_key))} {_clean_text(row.get(clock_key))}", f"{date_key}+{clock_key}"
+    return None, date_key or clock_key
+
+
+def _parse_timestamp_text(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    normalized = value.strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(normalized)
+        return parsed
+    except ValueError:
+        pass
+    for pattern in (
+        "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S", "%m/%d/%Y %H:%M:%S",
+        "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M", "%m/%d/%Y %H:%M",
+    ):
+        try:
+            return datetime.strptime(value.strip(), pattern)
+        except ValueError:
+            continue
+    return None
+
+
+def _top_counts(records: list[dict[str, object]], key: str, *, limit: int = 12) -> list[PhmsaCount]:
+    evidence: dict[str, list[str]] = {}
+    counts: Counter[str] = Counter()
+    for row in records:
+        label = _clean_text(row.get(key))
+        if label is None:
+            continue
+        normalized = label[:180]
+        counts[normalized] += 1
+        refs = evidence.setdefault(normalized, [])
+        if len(refs) < 5 and row.get("evidence_ref"):
+            refs.append(str(row["evidence_ref"]))
+    return [
+        PhmsaCount(label=label, count=count, evidence_refs=evidence.get(label, []))
+        for label, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]
+    ]
+
+
+def _filter_phmsa(
+    records: list[dict[str, object]], *, category: PhmsaCategory | None,
+    year_from: int | None, year_to: int | None, state: str | None,
+) -> list[dict[str, object]]:
+    return [
+        row for row in records
+        if (category is None or row["source_category"] == category)
+        and (year_from is None or (row["year"] is not None and row["year"] >= year_from))
+        and (year_to is None or (row["year"] is not None and row["year"] <= year_to))
+        and (state is None or str(row.get("state") or "").upper() == state.upper())
+    ]
+
+
 class GasPublicDataService:
     """Read-only service for raw public research and historical archives."""
 
@@ -211,6 +452,9 @@ class GasPublicDataService:
         self.gaslib_service = GasLibService(root=self.root)
 
     def _authorize(self, principal: Principal) -> None:
+        # 回环匿名演示只能读取已登记的公开研究语料，不能借此读取任何内部数据。
+        if principal.scope == "local":
+            return
         if not principal.authenticated:
             raise HTTPException(401, "未完成服务端身份认证")
         if principal.scope != "internal":
@@ -333,6 +577,21 @@ class GasPublicDataService:
                 if archive.testzip() is not None:
                     raise RuntimeError("Dryad ZIP CRC校验失败")
                 rows: list[DryadExperimentSummary] = []
+                members: dict[str, dict[str, str]] = {}
+                readme_name = next(
+                    (name for name in archive.namelist() if Path(name).name.casefold() == "readme.md"),
+                    "",
+                )
+                readme_sha = ""
+                conditions_by_file: dict[str, DryadExperimentConditions] = {}
+                if readme_name:
+                    readme_bytes = archive.read(readme_name)
+                    readme_sha = hashlib.sha256(readme_bytes).hexdigest()
+                    conditions_by_file = _parse_dryad_conditions(
+                        readme_bytes.decode("utf-8-sig", errors="replace"),
+                        readme_name=readme_name,
+                        readme_sha256=readme_sha,
+                    )
                 expected_columns: list[str] | None = None
                 for member in archive.infolist():
                     if not member.filename.lower().endswith(".csv"):
@@ -355,16 +614,32 @@ class GasPublicDataService:
                                 missing[key] += 1
                         if len(sample) < 3:
                             sample.append(row)
-                    experiment_id = Path(member.filename).stem.split(".")[0]
+                    run_id = Path(member.filename).stem
+                    experiment_id = run_id.split(".")[0]
+                    members[run_id] = {
+                        "experiment_id": experiment_id,
+                        "filename": member.filename,
+                        "member_sha256": member_sha,
+                    }
                     rows.append(DryadExperimentSummary(
-                        experiment_id=experiment_id, filename=member.filename,
+                        experiment_id=experiment_id, run_id=run_id, filename=member.filename,
                         member_sha256=member_sha, member_md5=member_md5, bytes=len(content),
                         record_count=count, columns=columns, missing_counts=dict(missing),
                         sample_rows=sample,
                         evidence_ref=f"dryad:{member.filename}:sha256:{member_sha}",
+                        conditions=conditions_by_file.get(member.filename),
                     ))
-            self._dryad = {"version": str(receipt.get("version", "20231105")), "archive_sha": archive_sha,
-                           "rows": rows, "columns": expected_columns or []}
+            self._dryad = {
+                "version": str(receipt.get("version", "20231105")),
+                "archive_sha": archive_sha,
+                "archive_path": path,
+                "rows": rows,
+                "columns": expected_columns or [],
+                "members": members,
+                "readme_name": readme_name or None,
+                "readme_sha256": readme_sha or None,
+                "conditions": conditions_by_file,
+            }
             return self._dryad
         except (OSError, KeyError, RuntimeError, ValueError, json.JSONDecodeError, zipfile.BadZipFile) as exc:
             self._errors[DRYAD_DATASET_ID] = type(exc).__name__
@@ -453,15 +728,169 @@ class GasPublicDataService:
                                      limitations=["PHMSA原始档案不可用或回执校验失败。"])
         records = data["records"]
         assert isinstance(records, list)
-        filtered = [row for row in records if (category is None or row["source_category"] == category)
-                    and (year_from is None or (row["year"] is not None and row["year"] >= year_from))
-                    and (year_to is None or (row["year"] is not None and row["year"] <= year_to))
-                    and (state is None or str(row.get("state") or "").upper() == state.upper())]
+        filtered = _filter_phmsa(
+            records, category=category, year_from=year_from, year_to=year_to, state=state,
+        )
         page = filtered[offset:offset + limit]
         return PhmsaIncidentPage(version=str(data["version"]), status="succeeded" if page else "not_found",
                                  category=category, total=len(filtered), items=page,
                                  evidence_refs=list(dict.fromkeys(str(row["evidence_ref"]) for row in page)),
                                  limitations=["PHMSA数据是美国历史事故，不可映射为重庆当前事件。", "字段合同按历史文件版本变化。"])
+
+    def phmsa_analytics(self, principal: Principal, *, category: PhmsaCategory | None = None,
+                        year_from: int | None = None, year_to: int | None = None,
+                        state: str | None = None) -> PhmsaAnalyticsResponse:
+        self._authorize(principal)
+        filters = {
+            "category": category, "year_from": year_from, "year_to": year_to,
+            "state": state.upper() if state else None,
+        }
+        try:
+            data = self._load_phmsa()
+        except Exception:
+            return PhmsaAnalyticsResponse(
+                version="20261124", status="unavailable", total_matched=0, filters=filters,
+                missing_year=0, missing_cause=0,
+                limitations=["PHMSA原始档案不可用或回执校验失败。"],
+                analytics_sha256=_canonical_sha({"status": "unavailable", "filters": filters}),
+            )
+        files = data["files"]
+        records = data["records"]
+        assert isinstance(files, list) and isinstance(records, list)
+        filtered = _filter_phmsa(
+            records, category=category, year_from=year_from, year_to=year_to, state=state,
+        )
+        year_evidence: dict[int, list[str]] = {}
+        year_counts: Counter[int] = Counter()
+        for row in filtered:
+            year = row.get("year")
+            if not isinstance(year, int):
+                continue
+            year_counts[year] += 1
+            refs = year_evidence.setdefault(year, [])
+            if len(refs) < 5 and row.get("evidence_ref"):
+                refs.append(str(row["evidence_ref"]))
+        result = {
+            "filters": filters,
+            "total_matched": len(filtered),
+            "year_counts": [[year, count] for year, count in sorted(year_counts.items())],
+            "category_counts": [[item.label, item.count] for item in _top_counts(filtered, "source_category")],
+            "cause_counts": [[item.label, item.count] for item in _top_counts(filtered, "cause")],
+            "state_counts": [[item.label, item.count] for item in _top_counts(filtered, "state")],
+            "missing_year": sum(row.get("year") is None for row in filtered),
+            "missing_cause": sum(_clean_text(row.get("cause")) is None for row in filtered),
+            "archive_evidence_refs": [item.evidence_ref for item in files],
+        }
+        status: Literal["succeeded", "not_found", "unavailable"] = "succeeded" if filtered else "not_found"
+        return PhmsaAnalyticsResponse(
+            version=str(data["version"]), status=status, total_matched=len(filtered),
+            filters=filters,
+            year_counts=[
+                PhmsaYearCount(year=year, count=count, evidence_refs=year_evidence.get(year, []))
+                for year, count in sorted(year_counts.items())
+            ],
+            category_counts=_top_counts(filtered, "source_category"),
+            cause_counts=_top_counts(filtered, "cause"),
+            state_counts=_top_counts(filtered, "state"),
+            missing_year=int(result["missing_year"]),
+            missing_cause=int(result["missing_cause"]),
+            archive_evidence_refs=list(result["archive_evidence_refs"]),
+            limitations=[
+                "统计值只来自接收回执与原件哈希校验通过的 PHMSA 历史记录。",
+                "这是美国历史事故统计，不支持重庆当前告警、风险或因果结论。",
+                "缺失年份和原因单独计数，不以零值补缺。",
+            ],
+            analytics_sha256=_canonical_sha(result),
+        )
+
+    def phmsa_similar(self, principal: Principal, query: str, *, category: PhmsaCategory | None = None,
+                      year_from: int | None = None, year_to: int | None = None,
+                      state: str | None = None, limit: int = 20) -> PhmsaSimilarResponse:
+        self._authorize(principal)
+        text = query.strip()
+        query_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        if not text:
+            raise HTTPException(422, "相似事故检索词不能为空")
+        try:
+            data = self._load_phmsa()
+        except Exception:
+            return PhmsaSimilarResponse(
+                version="20261124", status="unavailable", query=text, total=0,
+                limitations=["PHMSA原始档案不可用或回执校验失败。"],
+                query_sha256=query_sha,
+            )
+        records = data["records"]
+        assert isinstance(records, list)
+        terms = [value.casefold() for value in re.findall(r"[\w\u4e00-\u9fff-]{2,}", text)][:12]
+        aliases = {
+            "腐蚀": "corrosion",
+            "外力": "outside force",
+            "第三方": "third party",
+            "施工": "construction",
+            "开挖": "excavation damage",
+            "材料失效": "material failure",
+            "设备失效": "equipment failure",
+        }
+        terms.extend(english for chinese, english in aliases.items() if chinese in text)
+        terms = list(dict.fromkeys(terms))
+        weighted_fields = (
+            ("cause", 5, "原因"),
+            ("commodity", 3, "介质"),
+            ("operator", 2, "运营方"),
+            ("city", 1, "城市"),
+            ("county", 1, "县"),
+            ("state", 1, "州"),
+            ("record_id", 1, "记录"),
+        )
+        ranked: list[tuple[int, dict[str, object], list[str]]] = []
+        for row in _filter_phmsa(
+            records, category=category, year_from=year_from, year_to=year_to, state=state,
+        ):
+            score = 0
+            matched: list[str] = []
+            for field, weight, label in weighted_fields:
+                value = _clean_text(row.get(field))
+                if value is None:
+                    continue
+                lowered = value.casefold()
+                hits = [term for term in terms if term in lowered]
+                if hits:
+                    score += weight
+                    matched.append(f"{label}:{','.join(hits[:3])}")
+            if score:
+                ranked.append((score, row, matched))
+        ranked.sort(key=lambda item: (-item[0], -(item[1].get("year") or 0), str(item[1].get("record_id") or "")))
+        selected = ranked[:limit]
+        items = [
+            PhmsaSimilarItem(
+                record_id=_clean_text(row.get("record_id")),
+                year=row.get("year") if isinstance(row.get("year"), int) else None,
+                event_date=_clean_text(row.get("event_date")),
+                operator=_clean_text(row.get("operator")),
+                state=_clean_text(row.get("state")),
+                city=_clean_text(row.get("city")),
+                county=_clean_text(row.get("county")),
+                cause=_clean_text(row.get("cause")),
+                commodity=_clean_text(row.get("commodity")),
+                source_category=row["source_category"],  # type: ignore[arg-type]
+                source_file=str(row["source_file"]),
+                source_row=int(row["source_row"]),
+                evidence_ref=str(row["evidence_ref"]),
+                matched_terms=matched,
+                match_score=score,
+            )
+            for score, row, matched in selected
+        ]
+        return PhmsaSimilarResponse(
+            version=str(data["version"]), status="succeeded" if items else "not_found",
+            query=text, total=len(ranked), items=items,
+            evidence_refs=[item.evidence_ref for item in items],
+            limitations=[
+                "相似度是字段词项匹配的确定性研究排序，不是事故原因判断或预测模型。",
+                "PHMSA为美国历史数据，不能映射为重庆当前事件。",
+            ],
+            query_sha256=query_sha,
+        )
 
     def dryad_quality(self, principal: Principal) -> DryadQualityResponse:
         self._authorize(principal)
@@ -485,10 +914,139 @@ class GasPublicDataService:
         data = self._load_dryad()
         rows = data["rows"]
         assert isinstance(rows, list)
-        item = next((row for row in rows if row.experiment_id == experiment_id), None)
+        item = next((row for row in rows if row.run_id == experiment_id), None)
+        if item is None:
+            matches = [row for row in rows if row.experiment_id == experiment_id]
+            if len(matches) > 1:
+                raise HTTPException(409, "dryad_experiment_ambiguous")
+            item = matches[0] if matches else None
         if item is None:
             raise HTTPException(404, "Dryad实验不存在")
         return item
+
+    def dryad_series(self, principal: Principal, experiment_id: str, *, offset: int = 0,
+                     limit: int = 200, time_from: datetime | None = None,
+                     time_to: datetime | None = None) -> DryadExperimentSeries:
+        self._authorize(principal)
+        if offset < 0 or limit < 1 or limit > 1000:
+            raise HTTPException(422, "Dryad时序窗口越界")
+        if any(value is not None and value.tzinfo is not None for value in (time_from, time_to)):
+            raise HTTPException(422, "dryad_timezone_unverified_requires_local_time")
+        if time_from is not None and time_to is not None and time_from > time_to:
+            raise HTTPException(422, "Dryad时序起始时间晚于结束时间")
+        try:
+            data = self._load_dryad()
+        except Exception:
+            return DryadExperimentSeries(
+                version="20231105", status="unavailable", experiment_id=experiment_id,
+                offset=offset, limit=limit,
+                limitations=["Dryad原始档案不可用或回执校验失败。"],
+            )
+        members = data["members"]
+        assert isinstance(members, dict)
+        member = members.get(experiment_id)
+        if member is None:
+            matches = [item for item in members.values() if item.get("experiment_id") == experiment_id]
+            if len(matches) > 1:
+                raise HTTPException(409, "dryad_experiment_ambiguous")
+            member = matches[0] if matches else None
+        if not isinstance(member, dict):
+            return DryadExperimentSeries(
+                version=str(data["version"]), status="not_found", experiment_id=experiment_id,
+                offset=offset, limit=limit, limitations=["指定实验不存在。"],
+            )
+        filename = str(member["filename"])
+        run_id = Path(filename).stem
+        experiment_group = str(member["experiment_id"])
+        member_sha = str(member["member_sha256"])
+        archive_path = Path(str(data["archive_path"]))
+        try:
+            with zipfile.ZipFile(archive_path) as archive:
+                content = archive.read(filename)
+            if hashlib.sha256(content).hexdigest() != member_sha:
+                raise RuntimeError("Dryad成员哈希不一致")
+            reader = csv.DictReader(io.StringIO(content.decode("utf-8-sig", errors="replace"), newline=""))
+            columns = list(reader.fieldnames or [])
+            collected: list[DryadSeriesPoint] = []
+            total = 0
+            parsed_count = 0
+            unparsed_count = 0
+            timestamp_columns: Counter[str] = Counter()
+            for row_number, raw in enumerate(reader, 2):
+                values: dict[str, str | None] = {}
+                missing_fields: list[str] = []
+                flags: list[str] = []
+                normalized: dict[str, object] = {}
+                for key, raw_value in raw.items():
+                    if key is None:
+                        continue
+                    value = _clean_text(raw_value)
+                    values[str(key)] = value
+                    normalized[str(key)] = value
+                    if value is None:
+                        missing_fields.append(str(key))
+                        raw_text = "" if raw_value is None else str(raw_value).strip().casefold()
+                        kind = "missing" if raw_text == "" else "non_numeric" if raw_text in _DRYAD_MISSING else "invalid"
+                        flags.append(f"{kind}:{key}")
+                timestamp, timestamp_column = _parse_dryad_timestamp(normalized)
+                parsed = _parse_timestamp_text(timestamp)
+                if timestamp_column:
+                    timestamp_columns[timestamp_column] += 1
+                if parsed is None:
+                    unparsed_count += 1
+                    if timestamp is not None:
+                        flags.append("time_unparsed")
+                else:
+                    parsed_count += 1
+                if (time_from is not None or time_to is not None) and parsed is None:
+                    continue
+                if time_from is not None and parsed is not None and parsed < time_from:
+                    continue
+                if time_to is not None and parsed is not None and parsed > time_to:
+                    continue
+                total += 1
+                if offset <= total - 1 < offset + limit:
+                    collected.append(DryadSeriesPoint(
+                        row_number=row_number, timestamp=timestamp, values=values,
+                        missing_fields=missing_fields, quality_flags=flags,
+                    ))
+        except (OSError, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
+            return DryadExperimentSeries(
+                version=str(data["version"]), status="unavailable", experiment_id=experiment_id,
+                run_id=run_id,
+                filename=filename, offset=offset, limit=limit,
+                limitations=[f"Dryad成员不可用：{type(exc).__name__}。"],
+            )
+        timestamp_column = timestamp_columns.most_common(1)[0][0] if timestamp_columns else None
+        time_filter_requested = time_from is not None or time_to is not None
+        limitations = (
+            ["实验文件没有可解析的时间列，不能执行指定时窗过滤或绘制时间曲线。"]
+            if time_filter_requested and parsed_count == 0
+            else [
+                "逐行值和缺测标记直接来自Dryad成员CSV，空值/Nan保持缺失。",
+                "Dryad README未登记时区；时窗使用数据集本地时间口径，时区状态保持unverified。",
+                "实验工况与甲烷/气象测量不能解释为重庆管网压力、流量或泄漏概率。",
+            ]
+        )
+        window_sha = _canonical_sha({
+            "member_sha256": member_sha, "offset": offset, "limit": limit,
+            "time_from": time_from.isoformat() if time_from else None,
+            "time_to": time_to.isoformat() if time_to else None,
+            "row_numbers": [item.row_number for item in collected],
+        })
+        status: Literal["succeeded", "partial"] = (
+            "partial" if time_filter_requested and (parsed_count == 0 or unparsed_count > 0) else "succeeded"
+        )
+        return DryadExperimentSeries(
+            version=str(data["version"]), status=status, experiment_id=experiment_group,
+            run_id=run_id,
+            filename=filename, member_sha256=member_sha, columns=columns,
+            timestamp_column=timestamp_column, parsed_timestamp_count=parsed_count,
+            unparsed_timestamp_count=unparsed_count, total_matched=total,
+            offset=offset, limit=limit, items=collected,
+            evidence_refs=[f"dryad:{filename}:sha256:{member_sha}"],
+            limitations=limitations, series_sha256=window_sha,
+        )
 
     def report(self, principal: Principal, dataset_id: str) -> PublicEvidenceReport:
         self._authorize(principal)
@@ -535,12 +1093,88 @@ class GasPublicDataService:
             return PublicAgentResult(status=page.status, dataset_id=PHMSA_DATASET_ID, tool_name=tool,
                                      facts=facts, data=page.model_dump(mode="json"), evidence_refs=page.evidence_refs,
                                      limitations=page.limitations)
+        if tool == "phmsa.analytics.query":
+            year_values = [int(value) for value in re.findall(r"\b(?:19|20)\d{2}\b", text)]
+            state_match = re.search(r"\b([A-Z]{2})\b", text)
+            category: PhmsaCategory | None = None
+            if "配气" in text or "distribution" in text.lower():
+                category = "gas_distribution"
+            elif "输气" in text or "集输" in text or "transmission" in text.lower():
+                category = "gas_transmission_gathering"
+            elif "LNG" in text.upper():
+                category = "lng"
+            elif "Type R" in text or "R类" in text:
+                category = "type_r_gas_gathering"
+            analytics = self.phmsa_analytics(
+                principal, category=category,
+                year_from=min(year_values) if year_values else None,
+                year_to=max(year_values) if len(year_values) > 1 else None,
+                state=state_match.group(1) if state_match else None,
+            )
+            top_cause = analytics.cause_counts[0] if analytics.cause_counts else None
+            facts = [
+                f"PHMSA确定性统计命中 {analytics.total_matched} 条历史记录。",
+                f"缺失年份 {analytics.missing_year} 条，缺失原因 {analytics.missing_cause} 条。",
+            ]
+            if top_cause is not None:
+                facts.append(f"当前筛选范围内计数最高的原因标签为“{top_cause.label}”，共 {top_cause.count} 条。")
+            return PublicAgentResult(
+                status=analytics.status, dataset_id=PHMSA_DATASET_ID, tool_name=tool,
+                facts=facts, data=analytics.model_dump(mode="json"),
+                evidence_refs=list(analytics.archive_evidence_refs),
+                limitations=analytics.limitations,
+            )
+        if tool == "phmsa.similar.query":
+            similarity_query = text
+            quoted = re.search(r"[“\"](.+?)[”\"]", text)
+            if quoted:
+                similarity_query = quoted.group(1)
+            else:
+                cleaned = re.sub(r"PHMSA|美国|历史|燃气|事故|相似|类似|案例|查询|检索|请|帮我", " ", text, flags=re.I)
+                if cleaned.strip():
+                    similarity_query = cleaned.strip()
+            similar = self.phmsa_similar(principal, similarity_query, limit=20)
+            facts = [f"PHMSA确定性词项匹配返回 {similar.total} 条有证据的历史案例。",
+                     "排序只依据原因、介质、运营方和地点字段的匹配分数，不代表事故因果。"]
+            return PublicAgentResult(
+                status=similar.status, dataset_id=PHMSA_DATASET_ID, tool_name=tool,
+                facts=facts, data=similar.model_dump(mode="json"),
+                evidence_refs=similar.evidence_refs, limitations=similar.limitations,
+            )
         if tool == "dryad.experiment.query":
-            match = re.search(r"Experiment[_ -]?(\d)", text, re.I)
+            full_match = re.search(
+                r"(Experiment[_ -]?\d+(?:\.UGGA\.MET\.\d{4}-\d{2}-\d{2})?)",
+                text,
+                re.I,
+            )
+            match = full_match
             if match:
-                item = self.dryad_experiment(principal, f"Experiment_{match.group(1)}")
+                run_ref = match.group(1).replace(" ", "_")
+                if re.fullmatch(r"Experiment_\d+", run_ref, re.I):
+                    quality = self.dryad_quality(principal)
+                    candidates = [
+                        item for item in quality.experiments
+                        if item.experiment_id.casefold() == run_ref.casefold()
+                    ]
+                    if len(candidates) > 1:
+                        return PublicAgentResult(
+                            status="unavailable",
+                            dataset_id=DRYAD_DATASET_ID,
+                            tool_name=tool,
+                            facts=[f"{run_ref} 对应 {len(candidates)} 个独立实验运行，未自动选择其中一个。"],
+                            data={
+                                "candidates": [
+                                    {"run_id": item.run_id, "filename": item.filename}
+                                    for item in candidates[:20]
+                                ]
+                            },
+                            limitations=["请使用目录中的唯一 run_id 指定实验运行后再查询。"],
+                        )
+                item = self.dryad_experiment(principal, run_ref)
                 data = item.model_dump(mode="json")
-                facts = [f"{item.experiment_id} 包含 {item.record_count} 条观测，字段数为 {len(item.columns)}。"]
+                facts = [
+                    f"{item.run_id} 包含 {item.record_count} 条观测，字段数为 {len(item.columns)}。"
+                ]
                 return PublicAgentResult(status="succeeded", dataset_id=DRYAD_DATASET_ID, tool_name=tool,
                                          facts=facts, data=data, evidence_refs=[item.evidence_ref],
                                          limitations=["Dryad为甲烷和气象实验数据，不是重庆管网运行数据。"])
@@ -549,6 +1183,54 @@ class GasPublicDataService:
                                      facts=[f"Dryad包含 {quality.file_count - 1} 个实验CSV，共 {quality.total_records} 条观测。"],
                                      data=quality.model_dump(mode="json"), evidence_refs=quality.evidence_refs,
                                      limitations=quality.limitations)
+        if tool == "dryad.series.query":
+            match = re.search(
+                r"(Experiment[_ -]?\d+(?:\.UGGA\.MET\.\d{4}-\d{2}-\d{2})?)",
+                text, re.I,
+            )
+            if not match:
+                return PublicAgentResult(
+                    status="unavailable", dataset_id=DRYAD_DATASET_ID, tool_name=tool,
+                    facts=["未指定可核验的 Dryad 实验ID。"], limitations=["请提供 Experiment_N 后再读取原始时序。"],
+                )
+            run_ref = match.group(1).replace(" ", "_")
+            if run_ref.casefold().startswith("experiment-"):
+                run_ref = "Experiment_" + run_ref.split("-", 1)[1]
+            if re.fullmatch(r"Experiment_\d+", run_ref, re.I):
+                quality = self.dryad_quality(principal)
+                candidates = [
+                    item for item in quality.experiments
+                    if item.experiment_id.casefold() == run_ref.casefold()
+                ]
+                if len(candidates) > 1:
+                    return PublicAgentResult(
+                        status="unavailable",
+                        dataset_id=DRYAD_DATASET_ID,
+                        tool_name=tool,
+                        facts=[f"{run_ref} 对应 {len(candidates)} 个独立实验运行，未自动选择其中一个。"],
+                        data={
+                            "candidates": [
+                                {"run_id": item.run_id, "filename": item.filename}
+                                for item in candidates[:20]
+                            ]
+                        },
+                        limitations=["请使用目录中的唯一 run_id 指定实验运行后再读取原始时序。"],
+                    )
+            series = self.dryad_series(principal, run_ref, offset=0, limit=200)
+            evidence = list(series.evidence_refs)
+            if series.series_sha256:
+                evidence.append(f"dryad:series:sha256:{series.series_sha256}")
+            facts = [
+                f"{series.experiment_id} 返回 {len(series.items)} 条原始CSV观测，窗口内共 {series.total_matched} 条。",
+                f"可解析时间 {series.parsed_timestamp_count} 条，不可解析时间 {series.unparsed_timestamp_count} 条。",
+                "空值和Nan保留为缺失状态，未以零替换。",
+            ]
+            return PublicAgentResult(
+                status=series.status,
+                dataset_id=DRYAD_DATASET_ID, tool_name=tool, facts=facts,
+                data=series.model_dump(mode="json"), evidence_refs=evidence,
+                limitations=series.limitations,
+            )
         if tool == "public.report.query":
             dataset_id = PHMSA_DATASET_ID if "PHMSA" in text.upper() or "事故" in text else DRYAD_DATASET_ID
             report = self.report(principal, dataset_id)
@@ -586,6 +1268,29 @@ def gas_public_data_router(service: GasPublicDataService | None = None) -> APIRo
         return public.phmsa_incidents(principal(request), category=category, year_from=year_from,
                                       year_to=year_to, state=state, limit=limit, offset=offset)
 
+    @router.get("/phmsa/analytics", response_model=PhmsaAnalyticsResponse, **security)
+    def phmsa_analytics(request: Request, category: PhmsaCategory | None = None,
+                        year_from: int | None = Query(default=None, ge=1900, le=2100),
+                        year_to: int | None = Query(default=None, ge=1900, le=2100),
+                        state: str | None = Query(default=None, min_length=2, max_length=2)):
+        return public.phmsa_analytics(
+            principal(request), category=category, year_from=year_from,
+            year_to=year_to, state=state,
+        )
+
+    @router.get("/phmsa/similar", response_model=PhmsaSimilarResponse, **security)
+    def phmsa_similar(request: Request,
+                      query: str = Query(min_length=2, max_length=200),
+                      category: PhmsaCategory | None = None,
+                      year_from: int | None = Query(default=None, ge=1900, le=2100),
+                      year_to: int | None = Query(default=None, ge=1900, le=2100),
+                      state: str | None = Query(default=None, min_length=2, max_length=2),
+                      limit: int = Query(default=20, ge=1, le=50)):
+        return public.phmsa_similar(
+            principal(request), query, category=category, year_from=year_from,
+            year_to=year_to, state=state, limit=limit,
+        )
+
     @router.get("/dryad/quality", response_model=DryadQualityResponse, **security)
     def dryad_quality(request: Request):
         return public.dryad_quality(principal(request))
@@ -598,6 +1303,17 @@ def gas_public_data_router(service: GasPublicDataService | None = None) -> APIRo
     def dryad_experiment(experiment_id: str, request: Request):
         return public.dryad_experiment(principal(request), experiment_id)
 
+    @router.get("/dryad/experiments/{experiment_id}/series", response_model=DryadExperimentSeries, **security)
+    def dryad_series(experiment_id: str, request: Request,
+                     offset: int = Query(default=0, ge=0, le=1_000_000),
+                     limit: int = Query(default=200, ge=1, le=1000),
+                     time_from: datetime | None = Query(default=None),
+                     time_to: datetime | None = Query(default=None)):
+        return public.dryad_series(
+            principal(request), experiment_id, offset=offset, limit=limit,
+            time_from=time_from, time_to=time_to,
+        )
+
     @router.get("/reports/{dataset_id}", response_model=PublicEvidenceReport, **security)
     def report(dataset_id: str, request: Request):
         return public.report(principal(request), dataset_id)
@@ -609,5 +1325,7 @@ def gas_public_data_router(service: GasPublicDataService | None = None) -> APIRo
 __all__ = [
     "DRYAD_DATASET_ID", "PHMSA_DATASET_ID", "PUBLIC_CORPUS_ID", "GasPublicDataService",
     "PublicCatalogResponse", "PublicEvidenceReport", "PhmsaIncidentPage", "PhmsaQualityResponse",
-    "DryadExperimentSummary", "DryadQualityResponse", "gas_public_data_router",
+    "PhmsaAnalyticsResponse", "PhmsaSimilarResponse", "PhmsaCount", "PhmsaYearCount",
+    "PhmsaSimilarItem", "DryadExperimentConditions", "DryadExperimentSummary", "DryadQualityResponse",
+    "DryadExperimentSeries", "DryadSeriesPoint", "gas_public_data_router",
 ]
