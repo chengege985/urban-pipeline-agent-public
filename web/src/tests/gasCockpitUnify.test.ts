@@ -195,6 +195,12 @@ describe("event filters are part of the same restorable route", () => {
     const input = { gasEventId: "event", assetPage: 1, gasSection: "events" as const, gasEventKind: "given_isolation" as const, gasEventState: "synthetic_given" as const };
     expect(parseRoute("#" + gasEngineeringPath(input))).toMatchObject(input);
   });
+  it("keeps the five drill steps and drops an unknown step", () => {
+    const route = parseRoute("#" + gasEngineeringPath({ assetPage: 1, gasSection: "events", gasStep: "compare", gasMap: "topology" }));
+    expect(route.gasStep).toBe("compare");
+    expect(route.gasMap).toBe("topology");
+    expect(parseRoute("#/gas?step=population").gasStep).toBeUndefined();
+  });
   it("invalid filter query values do not invent event types or states", () => {
     const route = parseRoute("#/gas?eventKind=real-critical&eventState=predicted");
     expect(route.gasEventKind).toBeUndefined(); expect(route.gasEventState).toBeUndefined();

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { GAS_ASSET_PAGE_SIZE, gasEngineeringPath, PROJECT_GAS_MAP, type GasEngineeringRoute, type GasLayout, type GasMode } from "../../shared/routing/gasRoutes";
+import { GAS_ASSET_PAGE_SIZE, gasEngineeringPath, PROJECT_GAS_MAP, type GasEngineeringRoute, type GasLayout, type GasMode, type GasTopic } from "../../shared/routing/gasRoutes";
 import { BrowserGasTransport, GasEngineeringApi } from "./engineeringApi";
 import { GasPilotApi } from "./gasPilotApi";
 import { indexGasRecords, type GasRecordIndex } from "./assetRecords";
@@ -17,7 +17,28 @@ import { useGasAgent, conversationContext, opensPipeDetails } from "./useGasAgen
 import { toolAssetIds } from "./gasAgentApi";
 import { cuvAgentFollowUp, cuvAgentRequest } from "./cuvAgentContext";
 import { benchmarkQuestion } from "./cuvBenchmarkContract";
-import { relatedAssetIds } from "./presentation";
+import { hasAuthorizedGasLocation, relatedAssetIds } from "./presentation";
+
+const SPACE_KEY = "wpn.gas.return-space";
+export function rememberGasSpace(route: Pick<GasEngineeringRoute, "gasMap" | "gasDistrictId" | "topic" | "gasSection">) {
+  if (route.topic || route.gasSection === "assets") return;
+  try {
+    sessionStorage.setItem(SPACE_KEY, JSON.stringify({ gasMap: route.gasMap ?? "gis", gasDistrictId: route.gasDistrictId ?? null }));
+  } catch {
+    // The address still carries the current page if storage is blocked.
+  }
+}
+export function rememberedGasSpace(): { gasMap: "gis" | "topology"; gasDistrictId?: string } {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(SPACE_KEY) || "null") as { gasMap?: string; gasDistrictId?: string | null } | null;
+    if (value?.gasMap === "topology" || value?.gasMap === "gis") {
+      return { gasMap: value.gasMap, gasDistrictId: value.gasDistrictId || undefined };
+    }
+  } catch {
+    // Fall back to the city map.
+  }
+  return { gasMap: "gis" };
+}
 import { sameMonitoringReference } from "./monitoringContract";
 
 type Resource<T> = GasReadState<T> & { retry(): void };
@@ -51,6 +72,7 @@ interface CockpitContext {
   gisViewportRevision: number; resetGisViewport(): void;
   lastLocateNotice: string | null;
   locateAssetsOnMap(target: { view?: "topology" | "gis"; eventId?: string; assetId?: string; districtId?: string }): void;
+  topic: GasTopic | null; openTopic(topic: GasTopic): void; closeTopic(options?: { keepSelection?: boolean }): void;
   hidden: ReadonlySet<GasWindowId>; activeWindow: GasWindowId | null; frames: Record<GasWindowId, GasFrame>; windowRevision: number;
   hideWindow(id: GasWindowId): void; openWindow(id: GasWindowId): void; restoreWindows(): void; closeExtra(): void;
   moveWindow(id: GasWindowId, frame: GasFrame): void;
@@ -100,13 +122,20 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
   const pilotApi = useMemo(() => new GasPilotApi(new BrowserGasTransport(baseUrl)), [baseUrl]);
   const [activeWindow, setActiveWindow] = useState<GasWindowId | null>(null);
   const readMonitoring = useCallback((signal: AbortSignal) => api.monitoring(signal), [api]);
-  const monitoring = useGasRead(PRODUCT_EDITION !== "competition" && activeWindow === "data" ? "gas-monitoring" : null, readMonitoring);
+  // The command-board summary needs the synthetic monitoring state up front; the
+  // report is a single bounded 20-sample fixture, so loading it with the cockpit is cheap.
+  const monitoring = useGasRead(PRODUCT_EDITION !== "competition" ? "gas-monitoring" : null, readMonitoring);
   const readCase = useCallback((signal: AbortSignal) => api.catalogue(signal), [api]);
   const readSummary = useCallback((signal: AbortSignal) => api.assets(signal, { limit: 1, offset: 0 }), [api]);
   const readEvents = useCallback((signal: AbortSignal) => api.events(signal), [api]);
   const readDistricts = useCallback((signal: AbortSignal) => api.districts(signal), [api]);
   const readCapabilities = useCallback((signal: AbortSignal) => api.capabilities(signal), [api]);
-  const readPage = useCallback((signal: AbortSignal) => api.assets(signal, { limit: GAS_ASSET_PAGE_SIZE, offset: (route.assetPage - 1) * GAS_ASSET_PAGE_SIZE, assetType: route.assetType }), [api, route.assetPage, route.assetType]);
+  const readPage = useCallback((signal: AbortSignal) => api.assets(signal, {
+    limit: GAS_ASSET_PAGE_SIZE,
+    offset: (route.assetPage - 1) * GAS_ASSET_PAGE_SIZE,
+    assetType: route.assetType,
+    districtId: route.gasDistrictId,
+  }), [api, route.assetPage, route.assetType, route.gasDistrictId]);
   const readEvent = useCallback((signal: AbortSignal) => api.event(route.gasEventId!, signal), [api, route.gasEventId]);
   const readAsset = useCallback((signal: AbortSignal) => api.asset(route.gasAssetId!, signal), [api, route.gasAssetId]);
   // The case is loaded in exactly one place. Every window and detail maps against this object.
@@ -131,7 +160,7 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
     ? observation.data : null;
   const readCuvReplay = useCallback((signal: AbortSignal) => api.cuvReplay(signal, caseView.data), [api, caseView.data]);
   const cuvReplay = useGasRead(
-    PRODUCT_EDITION !== "competition" && activeWindow === "impact" ? "gas-cuv-replay:" + caseIdentity : null,
+    PRODUCT_EDITION !== "competition" && (activeWindow === "impact" || route.topic === "cuv") ? "gas-cuv-replay:" + caseIdentity : null,
     readCuvReplay,
   );
   const event = useGasRead(route.gasEventId && !route.gasRouteError ? `${caseIdentity}:event:${route.gasEventId}` : null, readEvent);
@@ -139,7 +168,11 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
   const related = !route.gasEventId || Boolean(route.gasAssetId && eventAssetIds.includes(route.gasAssetId));
   const asset = useGasRead(route.gasAssetId && related && !route.gasRouteError ? `${caseIdentity}:asset:${route.gasEventId ?? "independent"}:${route.gasAssetId}` : null, readAsset);
   const directoryOpen = route.gasSection === "assets" && (!route.gasAssetId || route.gasCatalogueOpen === true);
-  const assets = useGasRead(directoryOpen && !route.gasRouteError ? `${caseIdentity}:page:${route.assetType ?? "all"}:${route.assetPage}` : null, readPage);
+  // GIS needs the same server-backed asset page to render authorized coordinates.
+  // Keep the directory pagination contract and only activate the read while the
+  // map is visible, so the map never falls back to a locally invented asset list.
+  const assets = useGasRead((directoryOpen || route.gasMap === "gis") && !route.gasRouteError
+    ? `${caseIdentity}:page:${route.assetType ?? "all"}:${route.assetPage}:${route.gasDistrictId ?? "city"}` : null, readPage);
   const index = useMemo(() => caseView.data ? indexGasRecords(caseView.data) : null, [caseView.data]);
   const eventMapping = useMemo(() => mapGasAssets(caseView.data, eventAssetIds), [caseView.data, eventAssetIds]);
   const mapping = useMemo(
@@ -153,7 +186,7 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
   const eventKind = route.gasEventKind ?? "all", eventState = route.gasEventState ?? "all";
   const [layers, setLayers] = useState<Record<GasLayer, boolean>>({ edges: true, nodes: true, impact: true, labels: true });
   const [gisLayers, setGisLayers] = useState<Record<GasGisLayer, boolean>>({ adminRegions: true, authorizedAssets: true, authorizedEvents: true, m0Notice: true });
-  const [hidden, setHidden] = useState<Set<GasWindowId>>(new Set());
+  const [hidden, setHidden] = useState<Set<GasWindowId>>(() => new Set(PRODUCT_EDITION === "project" ? ["timeline"] : []));
   const [frames, setFrames] = useState(initialFrames);
   const [windowRevision, setWindowRevision] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -167,6 +200,56 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
   const latestRoute = useRef(activeRoute);
   useEffect(() => { latestRoute.current = activeRoute; }, [activeRoute]);
   const selectedDistrictId = route.gasDistrictId ?? null;
+  const topic = route.topic ?? null;
+  const topicReturn = useRef<Partial<GasEngineeringRoute> | null>(null);
+  // The project cockpit opens as a full-screen command board on large displays unless
+  // the visitor pinned another layout in the URL.
+  const [viewportWidth, setViewportWidth] = useState(() => typeof window === "undefined" ? 1920 : window.innerWidth);
+  useEffect(() => {
+    const resize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  const requestedLayout = route.gasLayout ?? "command";
+  const layout: GasLayout = !route.gasLayoutPinned && PRODUCT_EDITION === "project" && viewportWidth >= 1440
+    ? "screen" : requestedLayout;
+  const openTopic = (next: GasTopic) => {
+    if (!route.topic) topicReturn.current = {
+      gasSection: route.gasSection, gasMap: route.gasMap, gasDistrictId: route.gasDistrictId,
+      gasMode: route.gasMode, gasLayout: route.gasLayout, gasLayoutPinned: route.gasLayoutPinned,
+      gasAssetId: route.gasAssetId, gasEventId: route.gasEventId, gasObservation: route.gasObservation,
+      gasCatalogueOpen: route.gasCatalogueOpen, gasSubnetId: route.gasSubnetId,
+    };
+    setAssistantDialog(null);
+    setActiveWindow(null);
+    go({ topic: next });
+  };
+  const closeTopic = ({ keepSelection = false }: { keepSelection?: boolean } = {}) => {
+    const snapshot = topicReturn.current;
+    topicReturn.current = null;
+    if (!snapshot) { go({ topic: undefined }); return; }
+    if (keepSelection) {
+      const gasEventId = route.gasEventId;
+      const gasAssetId = route.gasAssetId;
+      go({
+        gasMap: route.gasMap ?? snapshot.gasMap ?? "topology", gasDistrictId: route.gasDistrictId ?? snapshot.gasDistrictId,
+        gasMode: snapshot.gasMode, gasLayout: snapshot.gasLayout, gasLayoutPinned: snapshot.gasLayoutPinned,
+        gasSubnetId: snapshot.gasSubnetId, topic: undefined, gasEventId, gasAssetId,
+        gasSection: gasEventId ? "events" : gasAssetId ? "assets" : snapshot.gasSection ?? "events",
+        gasCatalogueOpen: false,
+      });
+      return;
+    }
+    const assetValid = !snapshot.gasAssetId || Boolean(index?.has(snapshot.gasAssetId));
+    const eventValid = !snapshot.gasEventId || Boolean(events.data?.items.some((item) => item.event_id === snapshot.gasEventId));
+    go({
+      ...snapshot,
+      topic: undefined,
+      gasAssetId: assetValid ? snapshot.gasAssetId : undefined,
+      gasEventId: eventValid ? snapshot.gasEventId : undefined,
+      gasObservation: assetValid && eventValid ? snapshot.gasObservation : undefined,
+    }, assetValid && eventValid ? null : "返回中控时发现部分对象已不在当前数据集中，已只恢复视图，请重新选择对象。");
+  };
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -188,12 +271,20 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
   }, [route.gasEventId, route.gasAssetId, caseIdentity]);
 
   useEffect(() => {
+    if (route.topic || route.gasSection !== "assets" || !route.gasAssetId || route.gasMapPinned || route.gasMap === "topology") return;
+    if (asset.status === "loading") return;
+    if (asset.data && hasAuthorizedGasLocation(asset.data)) return;
+    go({ gasMap: "topology" });
+  }, [route.topic, route.gasSection, route.gasAssetId, route.gasMapPinned, route.gasMap, asset.status, asset.data]);
+
+  useEffect(() => {
     if (!selectedObservation || route.gasEventId || route.gasAssetId || route.gasCatalogueOpen) return;
     const eventId = selectedObservation.event?.event_id;
     onNavigate(gasEngineeringPath({
       ...route, gasEventId: eventId, gasAssetId: selectedObservation.asset_id,
       gasSection: eventId ? "events" : "assets", gasMap: "topology",
-    }), true);
+      gasStep: route.gasStep === "compare" || route.gasStep === "explain" ? route.gasStep : "impact",
+    }, defaultGasMap), true);
     setFocusRevision((current) => current + 1);
   }, [selectedObservation, route, onNavigate]);
 
@@ -209,6 +300,9 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
       || (next.gasEventId !== route.gasEventId && next.gasEventId !== selectedObservation?.event?.event_id)) {
       agent.clearHistory();
     }
+    const entering = Boolean(next.topic) || (next.gasSection === "assets" && Boolean(next.gasAssetId));
+    const atHome = !route.topic && route.gasSection !== "assets";
+    if (atHome && entering) rememberGasSpace(route);
     const path = gasEngineeringPath(next, defaultGasMap);
     setLocateNotice(notice ? { path, text: notice } : null);
     onNavigate(path);
@@ -219,7 +313,7 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
     setActiveWindow(null);
     setAssistantDialog(null);
     go({ gasObservation: reference, gasEventId: undefined, gasAssetId: undefined,
-      gasSection: "events", gasMap: "topology", gasCatalogueOpen: false });
+      gasSection: "events", gasMap: "topology", gasCatalogueOpen: false, gasStep: "trigger", topic: undefined });
   };
   const openObservationAsset = () => {
     if (!selectedObservation) return;
@@ -359,7 +453,7 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
   };
 
   const value: CockpitContext = {
-    route, mode: route.gasMode ?? "overview", layout: route.gasLayout ?? "command", caseView, summary, events, districts, capabilityResponse, monitoring, cuvReplay, pilotApi, assets, event, asset,
+    route, mode: route.gasMode ?? "overview", layout, caseView, summary, events, districts, capabilityResponse, monitoring, cuvReplay, pilotApi, assets, event, asset,
     observation, selectedObservation, openObservation, openObservationAsset, askObservationAgent,
     index, caseIdentity, caseBinding, related, mapping, eventMapping, focusRevision, timeline, timelineEvents, reducedMotion,
     play: () => dispatchTimeline({ type: "play", count: timelineEvents.length, reduced: reducedMotion }),
@@ -368,6 +462,7 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
     gisLayers, toggleGisLayer: (layer) => setGisLayers((current) => ({ ...current, [layer]: !current[layer] })),
     selectedDistrictId, selectDistrict, gisViewportRevision, resetGisViewport: () => setGisViewportRevision((cur) => cur + 1),
     lastLocateNotice, locateAssetsOnMap,
+    topic, openTopic, closeTopic,
     hidden, activeWindow, frames, windowRevision, hideWindow, openWindow, restoreWindows, closeExtra: () => setActiveWindow(null),
     moveWindow: (id, frame) => setFrames((current) => ({ ...current, [id]: frame })),
     directoryOpen, openDirectory: () => go({ gasSection: "assets", gasEventId: undefined, gasAssetId: undefined, gasCatalogueOpen: true }),
@@ -388,7 +483,7 @@ export function GasCockpitProvider({ route = INITIAL_COCKPIT_ROUTE, baseUrl = ""
       dispatchTimeline({ type: "pause" });
       go({ gasMode: mode, ...(mode !== "risk" && route.gasSection === "analysis" ? { gasSection: "events" } : {}) });
     },
-    setLayout: (layout) => { setFrames(initialFrames()); go({ gasLayout: layout }); },
+    setLayout: (next) => { setFrames(initialFrames()); go({ gasLayout: next, gasLayoutPinned: true }); },
     refresh: () => { caseView.retry(); events.retry(); summary.retry(); districts.retry(); capabilityResponse.retry(); monitoring.retry(); observation.retry(); cuvReplay.retry(); event.retry(); asset.retry(); assets.retry(); },
     capabilities: projectGasCapabilities(capabilityResponse.data, { status: capabilityResponse.status, error: capabilityResponse.error }), eventKind, eventState,
     setEventKind: (kind) => go({ gasEventKind: kind === "all" ? undefined : kind as GasEvent["event_kind"] }),

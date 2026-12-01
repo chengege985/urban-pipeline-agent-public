@@ -37,10 +37,38 @@
 .gas-cockpit-unified .gas-window-manager > div button em { font-style: normal; font-size: 11px; color: #9cbcc8; }
 .gas-cockpit-unified .gas-window-manager > div button em.is-hidden { color: #f0a15e; }
 .gas-cockpit-unified .gas-unified-workspace {
-  --gas-left: 238px; --gas-right: 326px; flex: 1; min-height: 0; height: auto; grid-auto-rows: auto; resize: none;
-  display: grid; grid-template-columns: var(--gas-left) minmax(0, 1fr) var(--gas-right); grid-template-rows: minmax(0, 1fr) 132px;
+  --gas-left: 238px; --gas-right: 326px; --gas-bottom: 180px; flex: 1; min-height: 0; height: auto; grid-auto-rows: auto; resize: none;
+  position: relative;
+  display: grid; grid-template-columns: var(--gas-left) minmax(0, 1fr) var(--gas-right); grid-template-rows: minmax(0, 1fr) var(--gas-bottom);
   grid-template-areas: "scenario topology selected" "tasks timeline selected"; gap: 8px;
 }
+.gas-cockpit-unified .gas-splitter { position: absolute; z-index: 9; touch-action: none; }
+.gas-cockpit-unified .gas-splitter.is-col-left { left: calc(var(--gas-left) + 4px); top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+.gas-cockpit-unified .gas-splitter.is-col-right { right: calc(var(--gas-right) + 4px); top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+.gas-cockpit-unified .gas-splitter.is-row { left: calc(var(--gas-left) + 8px); right: calc(var(--gas-right) + 8px); bottom: calc(var(--gas-bottom) + 4px); height: 8px; cursor: row-resize; }
+.gas-cockpit-unified .gas-splitter::after { content: ""; position: absolute; border-radius: 2px; background: var(--gas-brand); opacity: 0; transition: opacity .15s; }
+.gas-cockpit-unified .gas-splitter.is-col-left::after, .gas-cockpit-unified .gas-splitter.is-col-right::after { top: 18%; bottom: 18%; left: 3px; width: 2px; }
+.gas-cockpit-unified .gas-splitter.is-row::after { left: 18%; right: 18%; top: 3px; height: 2px; }
+.gas-cockpit-unified .gas-splitter:hover::after, .gas-cockpit-unified .gas-splitter:active::after { opacity: 1; }
+.gas-cockpit-unified .gas-window:not(.gas-window-topology) > .gas-window-body { overflow: auto; }
+/* 非大屏布局下摘要条是页面直接子元素：回到文档流，避免绝对定位压在地图上。 */
+.gas-cockpit-page.gas-cockpit-unified > .gas-summary-rail { position: static; flex: none; padding: 0; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.gas-cockpit-page.gas-cockpit-unified > .gas-summary-rail .gas-summary-card { min-height: 0; padding: 3px 8px; }
+.gas-cockpit-page.gas-cockpit-unified > .gas-step-jump { padding: 2px 0 0; }
+.gas-cockpit-page.gas-cockpit-unified > .gas-step-jump button { padding: 3px 8px; }
+.gas-cockpit-unified .gas-gis-hit-area { fill: transparent; pointer-events: all; }
+.gas-cockpit-unified .gas-amap-district-dot {
+  transform: translate(-50%, -50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 36px; height: 22px; padding: 0 7px;
+  border: 1px solid #3b6b7a; border-radius: 99px;
+  background: rgba(8, 32, 45, .82); color: #cfeef4;
+  font-size: 11px; line-height: 1; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+}
+.gas-cockpit-unified .gas-amap-district-dot:hover { border-color: var(--gas-brand); color: #fff; }
+.gas-cockpit-unified .gas-amap-district-dot.is-cluster { min-width: 62px; border-color: #5b8fa0; background: rgba(14, 58, 74, .9); }
+.gas-cockpit-unified .gas-amap-district-dot.is-selected { background: #0e5c63; border-color: #76e0e3; color: #fff; }
 .gas-cockpit-unified .gas-unified-workspace.gas-layout-analysis { --gas-left: 268px; --gas-right: 356px; }
 .gas-cockpit-unified .gas-unified-workspace.gas-layout-compact { --gas-left: 212px; --gas-right: 290px; }
 .gas-cockpit-unified .gas-window { min-height: 0; max-width: 100%; overflow: hidden; }
@@ -59,6 +87,35 @@
 .gas-cockpit-unified .gas-legend-note { color: var(--gas-muted); }
 .gas-cockpit-unified .gas-map-canvas { flex: 1; min-height: 0; }
 .gas-cockpit-unified .gas-map-canvas svg { height: 100%; min-height: 0; width: 100%; flex: 1; }
+.gas-cockpit-unified .gas-spatial-stage { position: relative; height: 100%; min-height: 0; overflow: hidden; perspective: 1200px; background: var(--gas-surface-0); border-radius: 4px; }
+.gas-cockpit-unified .gas-spatial-stage > svg { transform-origin: center center; transition: transform .28s ease, filter .28s ease; }
+.gas-cockpit-unified .gas-spatial-stage.is-2_5d { background: linear-gradient(180deg, #07141e 0%, #0d2a3b 58%, #081820 100%); }
+.gas-cockpit-unified .gas-spatial-stage.is-3d { background: radial-gradient(ellipse at 50% 78%, rgba(24, 92, 120, 0.55), #050d14 68%); }
+.gas-spatial-floor { fill: rgba(16, 78, 104, 0.28); stroke: rgba(127, 224, 232, 0.42); stroke-width: 1.4; }
+.gas-spatial-grid { stroke: rgba(127, 224, 232, 0.2); stroke-width: 1; pointer-events: none; }
+.gas-edge-shadow { stroke: rgba(0, 0, 0, 0.45); stroke-width: 3; stroke-linecap: round; pointer-events: none; }
+.gas-node-stem { stroke: rgba(168, 236, 255, 0.72); stroke-width: 1.6; pointer-events: none; }
+.gas-spatial-stage.is-3d .gas-node-stem { stroke: #b8f4ff; stroke-width: 2.4; }
+.gas-spatial-stage.is-3d .gas-topology-edge { stroke-width: 3.4; }
+.gas-spatial-stage.is-2_5d .gas-topology-edge { stroke-width: 2.7; }
+.gas-pipe-flow { stroke: rgba(186, 249, 255, 0.95); stroke-width: 1.7; stroke-linecap: round; stroke-dasharray: 8 18; animation: gasFlow 2.4s linear infinite; pointer-events: none; }
+.gas-topology-edge.is-disabled { stroke: #ff8d62; animation: gasFault 1.4s ease-in-out infinite; }
+.gas-fault-ring { fill: none; stroke: #ff7d6a; stroke-width: 1.6; transform-box: fill-box; transform-origin: center; animation: gasPulse 1.8s ease-out infinite; pointer-events: none; }
+.gas-fault-core { fill: #ff5d4a; stroke: #2a0c0a; stroke-width: 1; pointer-events: none; }
+.gas-swatch-regulator { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border: 2px solid #ffb366; border-radius: 50%; background: #102f43; }
+.gas-cockpit-unified .gas-topology-node.gas-node-source rect { fill: #0e6f86; stroke: #9df6ff; }
+.gas-cockpit-unified .gas-topology-node.gas-node-valve rect { fill: #3d2610; stroke: #f0a15e; }
+.gas-cockpit-unified .gas-topology-node.gas-node-regulator circle { fill: #12324a; stroke: #ffb366; }
+.gas-cockpit-unified .gas-topology-node.gas-node-junction circle { fill: #12384e; stroke: #7fd0ff; }
+.gas-cockpit-unified .gas-topology-node.is-unreachable :is(circle, rect) { fill: #4a1d24; stroke: #ff7b69; }
+@keyframes gasFlow { to { stroke-dashoffset: -52; } }
+@keyframes gasFault { 50% { stroke: #ffd0a8; opacity: 0.45; } }
+@keyframes gasPulse { 0% { transform: scale(0.55); opacity: 0.9; } 100% { transform: scale(1.85); opacity: 0; } }
+.gas-cockpit-unified .gas-spatial-demo-badge { position: absolute; z-index: 3; top: 6px; left: 8px; padding: 2px 7px; border: 1px solid rgba(118,224,227,.5); border-radius: 4px; background: rgba(4,16,26,.78); color: #9df6ff; font-size: 10px; letter-spacing: .02em; pointer-events: none; }
+.gas-cockpit-unified .gas-spatial-mode-group { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; }
+.gas-cockpit-unified .gas-spatial-mode-group button { padding: 2px 6px; font-size: 10.5px; }
+.gas-cockpit-unified .gas-spatial-mode-group button[aria-pressed="true"] { border-color: #76e0e3; background: #14435c; color: #9df6ff; }
+
 .gas-cockpit-unified .gas-map-state { position: absolute; inset: 0; display: grid; align-content: center; padding: 20px; color: #b7d7e0; }
 .gas-cockpit-unified .gas-map-bottombar { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin-top: 4px; }
 .gas-cockpit-unified .gas-layer-toggles { margin-top: 0; font-size: 12px; color: var(--gas-muted); gap: 6px 10px; }
@@ -99,6 +156,7 @@
 .gas-cockpit-unified .gas-timeline-event { min-height: 38px; gap: 0 6px; padding: 3px 8px; grid-template-columns: 48px minmax(0,1fr); align-items: center; }
 .gas-cockpit-unified .gas-timeline-event small { grid-column: 2; font-size: 11px; color: var(--gas-muted); }
 .gas-cockpit-unified .gas-timeline-event strong, .gas-cockpit-unified .gas-timeline-time { font-size: 12px; }
+.gas-cockpit-unified .gas-timeline-time { white-space: nowrap; }
 .gas-cockpit-unified .gas-window-tasks > .gas-window-body { padding: 4px 7px; overflow-y: auto; }
 .gas-cockpit-unified .gas-task-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
 .gas-cockpit-unified .gas-task-list button { min-width: 0; justify-content: center; padding: 3px 5px; font-size: 11px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-items: center; }
@@ -202,14 +260,22 @@
   background: #071723; border: 1px solid #416577; border-radius: 4px;
 }
 .gas-cockpit-unified .gas-gis-canvas { position: relative; background: radial-gradient(circle at 38% 55%, rgba(16, 63, 94, 0.55), #06141f); border: 1px solid #244b5c; border-radius: 6px; overflow: hidden; }
+.gas-cockpit-unified .gas-gis-canvas { flex: 1 1 auto; min-height: 0; }
+.gas-cockpit-unified .gas-amap-host { z-index: 1; pointer-events: auto; }
+.gas-cockpit-unified .gas-map-selection { min-width: 0; overflow-wrap: anywhere; }
+.gas-amap-host .amap-logo { left: 6px !important; bottom: 4px !important; opacity: .72; }
+.gas-amap-host .amap-copyright { left: 78px !important; bottom: 2px !important; opacity: .55; }
 .gas-cockpit-unified .gas-gis-unavailable-bar {
-  position: absolute; top: 8px; left: 8px; right: auto; z-index: 6; max-width: calc(100% - 302px);
+  position: static; z-index: 4; max-width: none; margin: 0;
+  pointer-events: none;
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
   gap: 4px 8px; padding: 4px 8px; border: 1px solid rgba(240, 161, 94, 0.4); border-left: 3px solid #f0a15e;
   border-radius: 5px; background: rgba(14, 24, 34, 0.92); color: #edd7bc; font-size: 11px; line-height: 1.35;
 }
+.gas-map-toolbar .gas-gis-unavailable-bar { display: inline-flex; width: auto; padding: 1px 8px; border-radius: 99px; white-space: nowrap; }
+.gas-gis-retry { position: absolute; top: 8px; right: 8px; z-index: 5; }
 .gas-cockpit-unified .gas-gis-unavailable-bar strong { color: #f6c289; }
-.gas-cockpit-unified .gas-gis-unavailable-bar button { padding: 2px 7px; font-size: 11px; color: #e6f4f7; background: #102f43; border: 1px solid #416577; border-radius: 4px; cursor: pointer; }
+.gas-cockpit-unified .gas-gis-unavailable-bar button { padding: 2px 7px; font-size: 11px; color: #e6f4f7; background: #102f43; border: 1px solid #416577; border-radius: 4px; cursor: pointer; pointer-events: auto; }
 .gas-cockpit-unified .gas-amap-host { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 220px; }
 .gas-cockpit-unified .gas-gis-chongqing-boundary { fill: rgba(18, 69, 98, 0.36); stroke: #55a9c4; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .gas-cockpit-unified .gas-gis-river { fill: none; stroke: rgba(118, 224, 227, 0.42); stroke-width: 2.2; stroke-linecap: round; vector-effect: non-scaling-stroke; }

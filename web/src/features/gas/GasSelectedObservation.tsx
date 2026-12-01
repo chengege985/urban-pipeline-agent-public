@@ -25,7 +25,7 @@ export function GasSelectedObservation() {
       {c.route.gasAssetId !== selected.asset_id && <button type="button" onClick={c.openObservationAsset}>打开观测关联资产</button>}
       {selected.event && c.route.gasAssetId && <button type="button" onClick={c.closeAsset}>打开观测关联事件</button>}
       <button type="button" onClick={() => void c.askObservationAgent()}>向 Qwen 查询此异常</button>
-      {selected.event && <button type="button" onClick={() => { c.setMode("emergency"); c.openWindow("impact"); }}>比较 CUV 两案</button>}
+      {selected.event && <button type="button" onClick={() => c.go({ gasStep: "compare", gasMap: "topology", topic: undefined })}>比较方案</button>}
     </div>
     <details>
       <summary>原始行与来源摘要</summary>

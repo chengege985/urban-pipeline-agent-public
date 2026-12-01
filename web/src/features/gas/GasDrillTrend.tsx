@@ -27,7 +27,7 @@ function Trend({ points, start, end }: { points: Point[]; start: number; end: nu
   const label = first.asset_id.replace("syn-gas-pipe-", "") + " " + (first.metric === "pressure" ? "压力" : "流量");
   return <figure className="gas-drill-trend-series" data-channel={first.metric} data-points={points.length}>
     <figcaption>{label} · {points.length} 条 · {min}–{max} {first.unit}</figcaption>
-    <svg viewBox="0 0 280 80" role="img" aria-label={label + "合成观测趋势"}>
+    <svg viewBox="0 0 280 80" role="img" aria-label={label + "压力流量趋势"}>
       <path d="M 12 68 H 268 M 12 12 V 68" className="gas-drill-trend-axis" />
       {dots.slice(1).map((dot, index) => {
         const previous = dots[index];
@@ -56,7 +56,7 @@ export function GasDrillTrend({ binding, count }: { binding: GasM2Binding; count
     groups.set(key, group);
   }
   return <details onToggle={event => setOpen(event.currentTarget.open)} className="gas-drill-trend">
-    <summary>合成观测趋势</summary>
+    <summary>压力流量趋势</summary>
     {read.status === "loading" && <p role="status">正在读取固定版本的合成观测…</p>}
     {read.error && <p role="alert">{read.error.message} <button type="button" onClick={read.retry}>重试</button></p>}
     {read.data && !verified && <p role="alert">观测数量或字段与当前 TrustShield 回执不一致。</p>}

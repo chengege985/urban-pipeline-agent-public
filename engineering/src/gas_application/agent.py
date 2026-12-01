@@ -44,6 +44,7 @@ from .monitoring_context import GasMonitoringObservation, GasObservationRef, res
 from .public_data import GasPublicDataService
 from .simulation import GasSimulationRequest, GasSimulationService
 from .gaslib import GasLibService
+from .knowledge import GasKnowledgeService
 
 CuvComparisonRead = Callable[
     [GasCuvReplayResponse],
@@ -64,10 +65,14 @@ GasAgentToolName = Literal[
     "cuv.benchmark.query",
     "monitoring.query",
     "phmsa.incident.query",
+    "phmsa.analytics.query",
+    "phmsa.similar.query",
     "dryad.experiment.query",
+    "dryad.series.query",
     "public.report.query",
     "simulation.query",
     "gaslib.quality.query",
+    "knowledge.query",
 ]
 GasAgentIntent = Literal[
     "asset_query",
@@ -80,10 +85,15 @@ GasAgentIntent = Literal[
     "cuv_benchmark_query",
     "monitoring_query",
     "phmsa_query",
+    "phmsa_analytics_query",
+    "phmsa_similar_query",
     "dryad_query",
+    "dryad_series_query",
     "public_report_query",
     "simulation_query",
     "gaslib_quality_query",
+    "knowledge_query",
+    "freeform_chat",
     "clarify",
 ]
 
@@ -117,9 +127,36 @@ _CUV_LIMITATION = "合成方案只比较图通路。实际供气、压力、流�
 _AFFECTED_PIPES = re.compile(r"(?:受影响|影响|涉及|关联).{0,8}(?:管段|管线)")
 _PUBLIC_PHMSA_READ = re.compile(r"PHMSA|美国历史(?:燃气)?事故|燃气事故档案|历史事故", re.I)
 _PUBLIC_DRYAD_READ = re.compile(r"Dryad|ESCAPE[- ]?1|甲烷实验|甲烷浓度|methane|释放实验|气象实验", re.I)
+_PUBLIC_STATS_READ = re.compile(r"统计|趋势|年度|按年|类别分布|原因分布|州分布|计数", re.I)
+_PUBLIC_SIMILAR_READ = re.compile(r"相似|类似|相近|同因|相似案例|相关(?:的)?案例|关联案例", re.I)
+_PUBLIC_SERIES_READ = re.compile(r"时序|时窗|时间窗口|原始观测|缺测|缺失值|逐行", re.I)
 _PUBLIC_REPORT_READ = re.compile(r"来源报告|证据报告|数据质量报告|实验报告|事故报告", re.I)
 _SIMULATION_READ = re.compile(r"仿真|模拟|回放|能否运行|可不可以跑|可执行.*(?:模型|算例)", re.I)
 _GASLIB_READ = re.compile(r"GasLib|Gas Lib|网络基准.*(?:XML|场景|质量)|跨文件引用", re.I)
+_KNOWLEDGE_READ = re.compile(
+    r"数据集(?:来源|目录|许可|状态)|来源(?:卡|登记|追溯)|"
+    r"来源.{0,6}(?:许可|出处|版本)|(?:许可|出处).{0,6}来源|知识库|wiki|SciGRID|"
+    r"公开(?:参考|数据)|实验数据|待授权|下载状态|字段说明",
+    re.I,
+)
+_COMPOUND_ASSET_DETAIL = re.compile(
+    r"(?:资产|管段|阀门|节点).{0,12}(?:信息|属性|详情|材质|管径|压力等级)|"
+    r"(?:信息|属性|详情|材质|管径|压力等级).{0,12}(?:资产|管段|阀门|节点)",
+    re.I,
+)
+_COMPOUND_EVENT_LINK = re.compile(
+    r"(?:关联|相关|对应).{0,6}(?:事件|告警)|同时.{0,12}(?:事件|告警)", re.I,
+)
+_COMPOUND_CUV_LINK = re.compile(
+    r"(?:推演|演练|方案|两案|图连通|隔离|恢复).{0,16}(?:比较|对比|取舍|差异|结果)|"
+    r"(?:比较|对比|解释).{0,16}(?:推演|演练|方案|两案|图连通|隔离|恢复)",
+    re.I,
+)
+_COMPOUND_SOURCE = re.compile(
+    r"(?:来源|许可|出处|知识库|来源卡|口径|原始文件|证据链).{0,20}(?:统计|趋势|原因|事故|实验|质量|案例)|"
+    r"(?:统计|趋势|原因|事故|实验|质量|案例).{0,20}(?:来源|许可|出处|知识库|来源卡|口径|原始文件|证据链)",
+    re.I,
+)
 
 
 class GasAgentQueryRequest(BaseModel):
@@ -188,7 +225,7 @@ class GasAgentQueryResponse(BaseModel):
     elapsed_ms: float = 0
     error_code: str | None = None
     explanation: str | None = None
-    explanation_source: Literal["none", "qwen_evidence_selection"] = "none"
+    explanation_source: Literal["none", "qwen_evidence_selection", "qwen_freeform"] = "none"
     evidence_refs: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
     evidence_scope: GasAgentEvidenceScope | None = None
@@ -284,12 +321,14 @@ class GasAgentService:
     def __init__(self, fixture_service: GasFixtureService, *, model_starting: Callable[[], bool] | None = None,
                  public_data_service: GasPublicDataService | None = None,
                  simulation_service: GasSimulationService | None = None,
-                 gaslib_service: GasLibService | None = None):
+                 gaslib_service: GasLibService | None = None,
+                 knowledge_service: GasKnowledgeService | None = None):
         self.fixture_service = fixture_service
         self._model_starting = model_starting
         self.public_data_service = public_data_service
         self.simulation_service = simulation_service or GasSimulationService(fixture_service, public_data_service or GasPublicDataService())
         self.gaslib_service = gaslib_service or GasLibService()
+        self.knowledge_service = knowledge_service
 
     def health(self) -> GasAgentHealthResponse:
         if self._model_starting is not None and self._model_starting():
@@ -314,6 +353,328 @@ class GasAgentService:
         if len(context[1]) > 1000:
             raise HTTPException(503, "燃气事件索引暂不可用")
         return context
+
+    @staticmethod
+    def _compound_status(tools: list[GasAgentToolResult]) -> Literal[
+        "succeeded", "partial", "unavailable", "not_found"
+    ]:
+        if not tools:
+            return "unavailable"
+        statuses = [tool.status for tool in tools]
+        if all(status == "succeeded" for status in statuses):
+            return "succeeded"
+        if any(status in {"succeeded", "partial"} for status in statuses):
+            return "partial"
+        if all(status == "unavailable" for status in statuses):
+            return "unavailable"
+        return statuses[0]
+
+    @staticmethod
+    def _compound_scope(payload: GasAgentQueryRequest, asset_ids: list[str]) -> list[str]:
+        values = list(asset_ids)
+        if payload.asset_id is not None:
+            values.append(payload.asset_id)
+        return _unique(values)
+
+    def _qwen_compound_explanation(
+        self, response: GasAgentQueryResponse, question: str,
+    ) -> GasAgentQueryResponse:
+        """Ask Qwen only to select complete evidence sentences from executed tools."""
+        if response.status not in {"succeeded", "partial"} or not response.tools:
+            return response
+        sentences: list[str] = []
+        if response.evidence_scope is not None:
+            scope = response.evidence_scope
+            sentences.append(
+                f"数据集 {scope.dataset_id}，版本 {scope.dataset_version}，"
+                f"适用范围 {scope.scope}，来源 SHA-256 {scope.source_sha256}。"
+            )
+        for tool in response.tools:
+            public_tool = tool.tool_name in {
+                "phmsa.incident.query", "phmsa.analytics.query", "phmsa.similar.query",
+                "dryad.experiment.query", "dryad.series.query", "public.report.query",
+                "gaslib.quality.query", "knowledge.query", "simulation.query",
+            }
+            detail = "" if public_tool else tool.limitation
+            sentences.append(f"工具 {tool.tool_name} 状态 {tool.status}。{detail}")
+            raw_asset = tool.data.get("asset")
+            if isinstance(raw_asset, dict):
+                asset_id = raw_asset.get("asset_id")
+                asset_type = raw_asset.get("asset_type")
+                sentences.append(f"资产编号 {asset_id}；资产类型 {asset_type}。")
+                for field, label in (
+                    ("material", "材质"),
+                    ("diameter_mm", "管径毫米"),
+                    ("pressure_class", "压力等级"),
+                ):
+                    if raw_asset.get(field) is not None:
+                        sentences.append(f"资产 {asset_id} 的{label}为 {raw_asset[field]}。")
+            raw_event = tool.data.get("event")
+            if isinstance(raw_event, dict):
+                sentences.append(
+                    f"事件 {raw_event.get('event_id')}；类型 {raw_event.get('event_kind')}；"
+                    f"关联资产数量 {len(raw_event.get('asset_ids') or [])}。"
+                )
+            raw_items = tool.data.get("items")
+            if isinstance(raw_items, list) and tool.tool_name == "phmsa.incident.query":
+                sentences.append(
+                    f"PHMSA 查询返回 {tool.data.get('total', len(raw_items))} 条美国历史记录；"
+                    f"当前响应携带 {len(raw_items)} 条有界证据。"
+                )
+            if tool.tool_name == "phmsa.analytics.query":
+                sentences.append(
+                    f"PHMSA 确定性统计命中 {tool.data.get('total_matched', 0)} 条历史记录；"
+                    f"缺失年份 {tool.data.get('missing_year', 0)} 条，"
+                    f"缺失原因 {tool.data.get('missing_cause', 0)} 条。"
+                )
+            if tool.tool_name == "phmsa.similar.query":
+                sentences.append(
+                    f"PHMSA 确定性相似案例检索返回 {tool.data.get('total', 0)} 条记录。"
+                )
+            if tool.tool_name == "dryad.series.query":
+                raw_points = tool.data.get("items")
+                point_count = len(raw_points) if isinstance(raw_points, list) else 0
+                sentences.append(
+                    f"Dryad 实验 {tool.data.get('experiment_id')} 的当前时间窗返回 "
+                    f"{point_count} 条原始观测，窗口内共 {tool.data.get('total_matched', 0)} 条；"
+                    f"不可解析时间 {tool.data.get('unparsed_timestamp_count', 0)} 条。"
+                )
+            raw_experiments = tool.data.get("experiments")
+            if isinstance(raw_experiments, list) and tool.tool_name == "dryad.experiment.query":
+                sentences.append(
+                    f"Dryad 当前登记 {len(raw_experiments)} 个实验文件，"
+                    f"共 {tool.data.get('total_records', 0)} 条实验观测。"
+                )
+            if tool.tool_name == "gaslib.quality.query":
+                sentences.append(
+                    f"GasLib 实例 {tool.data.get('instance_id')} 的校验状态为 {tool.data.get('status')}；"
+                    f"节点 {tool.data.get('node_count', 0)} 个，连接 {tool.data.get('connection_count', 0)} 条。"
+                )
+            raw_citations = tool.data.get("citations")
+            if isinstance(raw_citations, list):
+                for citation in raw_citations[:3]:
+                    if isinstance(citation, dict):
+                        sentences.append(
+                            f"来源卡 {citation.get('document_id')} 版本 {citation.get('document_version')} "
+                            f"位置 {citation.get('location')}，来源核验状态 "
+                            f"{citation.get('verification_status')}。"
+                        )
+            if tool.tool_name == "cuv.query":
+                summary = tool.data.get("summary")
+                if isinstance(summary, str) and summary:
+                    sentences.append(summary)
+                raw_sentences = tool.data.get("explanation_sentences")
+                if isinstance(raw_sentences, list):
+                    sentences.extend(item for item in raw_sentences if isinstance(item, str))
+        factual_limitations = [
+            item for item in response.limitations if not item.startswith("model_status=")
+        ]
+        sentences.extend(factual_limitations)
+        # The model contract accepts at most 12 evidence sentence choices.
+        # Keep the scope/tool facts first and never send an oversized list.
+        sentences = _unique([item for item in sentences if item])[:12]
+        provider = None
+        try:
+            provider = LocalGasModel.from_environment()
+            if provider is None:
+                return response
+            selected = provider.explain(sentences, question=question)
+            explanation = "\n".join(_unique([sentences[0], *selected.splitlines()]))
+            return response.model_copy(update={
+                "model_status": "ready",
+                "parser_source": "qwen_intent",
+                "model_id": provider.model_id,
+                "model_calls": provider.calls,
+                "model_usage": provider.usage,
+                "model_elapsed_ms": provider.elapsed_ms,
+                "explanation": explanation,
+                "explanation_source": "qwen_evidence_selection",
+                "limitations": _unique(factual_limitations + [
+                    "复合工具计划由服务端白名单固定生成；Qwen 仅选择服务端证据句。"
+                ]),
+            })
+        except ModelUnavailable as exc:
+            fallback = response.model_copy(deep=True)
+            fallback.limitations = _unique(fallback.limitations + [
+                "模型解释未通过证据白名单；确定性复合工具结果已保留。",
+                str(exc),
+            ])
+            if provider is not None:
+                fallback.model_calls = provider.calls
+                fallback.model_usage = provider.usage
+                fallback.model_elapsed_ms = provider.elapsed_ms
+            return fallback
+
+    @staticmethod
+    def _public_compound_kind(payload: GasAgentQueryRequest) -> str | None:
+        if payload.tool_hint is not None or _CONTROL_REQUEST.search(payload.question) or _CUV_EDIT.search(payload.question):
+            return None
+        text = payload.question
+        phmsa = bool(_PUBLIC_PHMSA_READ.search(text))
+        dryad = bool(_PUBLIC_DRYAD_READ.search(text))
+        gaslib = bool(_GASLIB_READ.search(text))
+        if sum((phmsa, dryad, gaslib)) >= 2:
+            return "public_cross_dataset"
+        if gaslib and _KNOWLEDGE_READ.search(text) and _COMPOUND_SOURCE.search(text):
+            return "gaslib_knowledge"
+        if (phmsa or dryad) and _KNOWLEDGE_READ.search(text) and _COMPOUND_SOURCE.search(text):
+            return "public_knowledge"
+        return None
+
+    @staticmethod
+    def _gas_compound_kind(
+        payload: GasAgentQueryRequest, asset_ids: list[str], event_ids: list[str],
+    ) -> str | None:
+        if payload.tool_hint is not None or _CONTROL_REQUEST.search(payload.question) or _CUV_EDIT.search(payload.question):
+            return None
+        scope = GasAgentService._compound_scope(payload, asset_ids)
+        if len(scope) != 1:
+            return None
+        text = payload.question
+        if _COMPOUND_ASSET_DETAIL.search(text) and _COMPOUND_EVENT_LINK.search(text):
+            return "asset_event"
+        if _COMPOUND_ASSET_DETAIL.search(text) and _COMPOUND_CUV_LINK.search(text):
+            return "asset_cuv"
+        if event_ids and _COMPOUND_ASSET_DETAIL.search(text):
+            return "event_asset"
+        return None
+
+    def _query_public_compound(
+        self, payload: GasAgentQueryRequest, kind: str, principal: Principal | None,
+    ) -> GasAgentQueryResponse:
+        if kind == "public_cross_dataset":
+            return GasAgentQueryResponse(
+                request_id="", status="unavailable", data_mode="synthetic",
+                dataset_id=GAS_DATASET_ID, model_status="unavailable",
+                parser_source="local_rule_not_llm", intent="clarify", tools=[],
+                error_code="cross_dataset_unverified",
+                limitations=[
+                    "PHMSA、Dryad 与 GasLib 属于不同地域、时期、许可和语义的数据集，禁止在一次联合统计中混用。",
+                    "请选择其中一个公共数据集后再查询；需要比较时请分别查询并保留各自来源。",
+                ],
+            )
+        if kind == "gaslib_knowledge":
+            primary = self._query_gaslib(payload, principal)
+            secondary_payload = payload.model_copy(update={
+                "question": payload.question + " GasLib 来源",
+            })
+        else:
+            primary = self._query_public(payload, principal)
+            source_name = "PHMSA" if _PUBLIC_PHMSA_READ.search(payload.question) else "Dryad"
+            secondary_payload = payload.model_copy(update={
+                "question": payload.question + f" {source_name} 来源",
+            })
+        secondary = self._query_knowledge(secondary_payload, principal)
+        tools = [*primary.tools, *secondary.tools]
+        status = self._compound_status(tools)
+        response = primary.model_copy(update={
+            "status": status,
+            "tools": tools,
+            "evidence_refs": _unique(
+                [*primary.evidence_refs, *secondary.evidence_refs,
+                 *(ref for tool in tools for ref in tool.evidence_refs)]
+            ),
+            "limitations": _unique([
+                "服务端按固定白名单依次执行数据和来源卡只读工具。",
+                *primary.limitations,
+                *secondary.limitations,
+            ]),
+            "reference_mode": "public_reference",
+            "reference_corpus_id": "gas-public-20261124",
+            "error_code": "compound_partial_failure" if status == "partial" else primary.error_code,
+        })
+        return self._qwen_compound_explanation(response, payload.question)
+
+    def _query_gas_compound(
+        self, payload: GasAgentQueryRequest, kind: str, context: GasAgentContext,
+        *, cuv_comparison: CuvComparisonRead | None = None, principal: Principal | None = None,
+    ) -> GasAgentQueryResponse:
+        assets, events, binding, case_scope = context
+        asset_by_id = {item.asset_id: item for item in assets}
+        event_by_id = {item.event_id: item for item in events}
+        matched_assets, matched_events = self._find_ids(payload.question, assets, events)
+        asset_scope = self._compound_scope(payload, matched_assets)
+        asset_id = asset_scope[0] if len(asset_scope) == 1 else None
+        event_id = payload.event_id or (matched_events[0] if len(matched_events) == 1 else None)
+
+        if kind in {"asset_event", "event_asset"}:
+            event_payload = payload.model_copy(update={
+                "tool_hint": "event.query",
+                "asset_id": asset_id,
+                "event_id": event_id,
+            })
+            event_response = self._query_local(event_payload, context=context)
+            if event_response.status not in {"succeeded", "partial"} or not event_response.tools:
+                return self._qwen_compound_explanation(event_response, payload.question)
+            tools = list(event_response.tools)
+            if asset_id is not None:
+                asset_payload = payload.model_copy(update={
+                    "tool_hint": "asset.query",
+                    "asset_id": asset_id,
+                    "event_id": event_id,
+                })
+                asset_response = self._query_local(asset_payload, context=context)
+                tools.extend(asset_response.tools)
+            status = self._compound_status(tools)
+            response = event_response.model_copy(update={
+                "status": status,
+                "tools": tools,
+                "evidence_refs": _unique(
+                    [*event_response.evidence_refs,
+                     *(ref for tool in tools for ref in tool.evidence_refs)]
+                ),
+                "limitations": _unique([
+                    "服务端按固定顺序执行事件查询与资产详情查询。",
+                    *event_response.limitations,
+                    *(tool.limitation for tool in tools if tool.limitation),
+                ]),
+                "evidence_scope": case_scope,
+                "error_code": "compound_partial_failure" if status == "partial" else None,
+            })
+            return self._qwen_compound_explanation(response, payload.question)
+
+        cuv_tool = self._cuv_tool(
+            payload, assets, events, binding, cuv_comparison, "cuv.query", None,
+        )
+        if cuv_tool.status not in {"succeeded", "partial"}:
+            response = GasAgentQueryResponse(
+                request_id="", status=cuv_tool.status, data_mode="synthetic",
+                dataset_id=GAS_DATASET_ID, model_status="unavailable",
+                parser_source="local_rule_not_llm", intent="cuv_query",
+                tools=[cuv_tool], evidence_refs=cuv_tool.evidence_refs,
+                limitations=[cuv_tool.limitation], evidence_scope=case_scope,
+            )
+            return self._qwen_compound_explanation(response, payload.question)
+        tools = [cuv_tool]
+        if asset_id is not None:
+            asset_payload = payload.model_copy(update={
+                "tool_hint": "asset.query",
+                "asset_id": asset_id,
+            })
+            asset_response = self._query_local(asset_payload, context=context)
+            tools.extend(asset_response.tools)
+        status = self._compound_status(tools)
+        response = GasAgentQueryResponse(
+            request_id="", status=status, data_mode="synthetic", dataset_id=GAS_DATASET_ID,
+            model_status="unavailable", parser_source="local_rule_not_llm",
+            intent="cuv_query", tools=tools,
+            evidence_refs=_unique(
+                [*(ref for tool in tools for ref in tool.evidence_refs),
+                 *(asset_by_id[asset_id].evidence_refs if asset_id in asset_by_id else [])]
+            ),
+            limitations=_unique([
+                "服务端按固定顺序读取当前合成推演和资产详情。",
+                *(tool.limitation for tool in tools if tool.limitation),
+                "拓扑可达不代表实际供气；真实压力、流量、停气和恢复时间保持未知。",
+            ]),
+            evidence_scope=cuv_tool.evidence_scope or case_scope,
+            error_code="compound_partial_failure" if status == "partial" else None,
+        )
+        if event_id in event_by_id:
+            response.evidence_refs = _unique(
+                response.evidence_refs + event_by_id[event_id].evidence_refs
+            )
+        return self._qwen_compound_explanation(response, payload.question)
 
     @staticmethod
     def _find_ids(
@@ -408,7 +769,7 @@ class GasAgentService:
             "event.explain": "event_explain", "cuv.query": "cuv_query", "monitoring.query": "monitoring_query",
             "phmsa.incident.query": "phmsa_query", "dryad.experiment.query": "dryad_query",
             "public.report.query": "public_report_query", "simulation.query": "simulation_query",
-            "gaslib.quality.query": "gaslib_quality_query",
+            "gaslib.quality.query": "gaslib_quality_query", "knowledge.query": "knowledge_query",
         }
         if payload.tool_hint is not None:
             return intent_map[payload.tool_hint], payload.tool_hint
@@ -420,6 +781,8 @@ class GasAgentService:
             return "dryad_query", "dryad.experiment.query"
         if _PUBLIC_REPORT_READ.search(text):
             return "public_report_query", "public.report.query"
+        if _KNOWLEDGE_READ.search(text):
+            return "knowledge_query", "knowledge.query"
         if any(word in text.upper() for word in ("定位", "区县", "GIS", "地图", "坐标", "位置")):
             return "map_locate", "map.locate"
         if _CUV_READ.search(text) or payload.cuv_at is not None or payload.cuv_capability is not None:
@@ -441,7 +804,13 @@ class GasAgentService:
         started = time.monotonic()
         request_id = "gas-agent-"+secrets.token_hex(8)
         try:
-            if payload.tool_hint in {"phmsa.incident.query", "dryad.experiment.query", "public.report.query"} or (
+            public_compound = self._public_compound_kind(payload)
+            if public_compound is not None:
+                result = self._query_public_compound(payload, public_compound, principal)
+            elif payload.tool_hint in {
+                "phmsa.incident.query", "phmsa.analytics.query", "phmsa.similar.query",
+                "dryad.experiment.query", "dryad.series.query", "public.report.query",
+            } or (
                 payload.tool_hint is None and (_PUBLIC_PHMSA_READ.search(payload.question)
                                                 or _PUBLIC_DRYAD_READ.search(payload.question)
                                                 or _PUBLIC_REPORT_READ.search(payload.question))
@@ -455,13 +824,26 @@ class GasAgentService:
                 payload.tool_hint is None and _GASLIB_READ.search(payload.question)
             ):
                 result = self._query_gaslib(payload, principal)
+            elif payload.tool_hint == "knowledge.query" or (
+                payload.tool_hint is None and _KNOWLEDGE_READ.search(payload.question)
+            ):
+                result = self._query_knowledge(payload, principal)
             elif payload.tool_hint == "cuv.benchmark.query" or (
                 payload.tool_hint is None and PUBLIC_BENCHMARK_REFERENCE.search(payload.question)
             ):
                 result = self._query_benchmark(payload)
             else:
                 context = self._context()
-                result = self._query(payload, context, cuv_comparison=cuv_comparison)
+                assets, events, _, _ = context
+                matched_assets, matched_events = self._find_ids(payload.question, assets, events)
+                gas_compound = self._gas_compound_kind(payload, matched_assets, matched_events)
+                if gas_compound is not None:
+                    result = self._query_gas_compound(
+                        payload, gas_compound, context,
+                        cuv_comparison=cuv_comparison, principal=principal,
+                    )
+                else:
+                    result = self._query(payload, context, cuv_comparison=cuv_comparison)
                 case_scope = context[3]
                 for tool in result.tools:
                     if tool.evidence_scope is None:
@@ -538,11 +920,26 @@ class GasAgentService:
             )
         match = re.search(r"GasLib[- ]?(\d+)(?:[- ]v?\d+[- ]\d+)?", payload.question, re.I)
         instance_id = f"GasLib-{match.group(1)}" if match else "GasLib-11-v1-20211130"
-        if match and not instance_id.endswith(tuple(("20211130", "20211129", "20240708", "20220119"))):
-            candidates = self.gaslib_service.catalog(principal)
-            selected = next((item.instance_id for item in candidates if item.instance_id.startswith(instance_id + "-")), None)
-            instance_id = selected or instance_id
-        result = self.gaslib_service.quality(principal, instance_id)
+        try:
+            if match and not instance_id.endswith(tuple(("20211130", "20211129", "20240708", "20220119"))):
+                candidates = self.gaslib_service.catalog(principal)
+                selected = next((item.instance_id for item in candidates if item.instance_id.startswith(instance_id + "-")), None)
+                instance_id = selected or instance_id
+            result = self.gaslib_service.quality(principal, instance_id)
+        except RuntimeError:
+            # 原件目录未配置或回执不可读：明确降级，不能把运行时错误暴露成 500。
+            unavailable = GasAgentToolResult(
+                tool_name="gaslib.quality.query", status="unavailable",
+                limitation="GasLib 公共原件目录未配置或不可读；未生成任何质量结论。",
+                parameters={"instance_id": instance_id},
+            )
+            return GasAgentQueryResponse(
+                request_id="", status="unavailable", data_mode="public_reference", dataset_id="DE-GASLIB",
+                model_status="unavailable", parser_source="local_rule_not_llm",
+                intent="gaslib_quality_query", tools=[unavailable], error_code="gaslib_unavailable",
+                reference_mode="public_reference", reference_corpus_id="gas-public-20261124",
+                limitations=["公共研究数据尚未就绪；当前只返回明确不可用状态。"],
+            )
         status = "succeeded" if result.status == "checked" else result.status
         tool = GasAgentToolResult(
             tool_name="gaslib.quality.query", status=status, data=result.model_dump(mode="json"),
@@ -571,25 +968,82 @@ class GasAgentService:
                 limitations=["公共历史和实验数据必须通过服务端ACL读取。"], reference_mode="public_reference",
             )
         tool_name = payload.tool_hint
-        if tool_name not in {"phmsa.incident.query", "dryad.experiment.query", "public.report.query"}:
-            if _PUBLIC_PHMSA_READ.search(payload.question):
+        public_tools = {
+            "phmsa.incident.query", "phmsa.analytics.query", "phmsa.similar.query",
+            "dryad.experiment.query", "dryad.series.query", "public.report.query",
+        }
+        if tool_name not in public_tools:
+            if _PUBLIC_PHMSA_READ.search(payload.question) and _PUBLIC_SIMILAR_READ.search(payload.question):
+                tool_name = "phmsa.similar.query"
+            elif _PUBLIC_PHMSA_READ.search(payload.question) and _PUBLIC_STATS_READ.search(payload.question):
+                tool_name = "phmsa.analytics.query"
+            elif _PUBLIC_DRYAD_READ.search(payload.question) and _PUBLIC_SERIES_READ.search(payload.question):
+                tool_name = "dryad.series.query"
+            elif _PUBLIC_PHMSA_READ.search(payload.question):
                 tool_name = "phmsa.incident.query"
             elif _PUBLIC_DRYAD_READ.search(payload.question):
                 tool_name = "dryad.experiment.query"
             else:
                 tool_name = "public.report.query"
-        result = self.public_data_service.agent_query(principal, payload.question, tool_name)
+        try:
+            result = self.public_data_service.agent_query(principal, payload.question, tool_name)
+        except RuntimeError:
+            unavailable = GasAgentToolResult(
+                tool_name=tool_name, status="unavailable",
+                limitation="公共数据原件目录未配置或不可读；未生成任何统计数据。",
+            )
+            return GasAgentQueryResponse(
+                request_id="", status="unavailable", data_mode="public_reference", dataset_id="US-PHMSA-INCIDENT",
+                model_status="unavailable", parser_source="local_rule_not_llm", intent="public_report_query",
+                tools=[unavailable], error_code="public_data_unavailable",
+                limitations=["公共历史数据尚未就绪；当前只返回明确不可用状态。"], reference_mode="public_reference",
+            )
         tool = GasAgentToolResult(
             tool_name=tool_name, status=result.status, data=result.data,
             evidence_refs=result.evidence_refs, limitation="；".join(result.limitations) or "结果仅来自公共历史或实验原件。",
         )
-        intent = {"phmsa.incident.query": "phmsa_query", "dryad.experiment.query": "dryad_query",
-                  "public.report.query": "public_report_query"}[tool_name]
+        intent = {
+            "phmsa.incident.query": "phmsa_query",
+            "phmsa.analytics.query": "phmsa_analytics_query",
+            "phmsa.similar.query": "phmsa_similar_query",
+            "dryad.experiment.query": "dryad_query",
+            "dryad.series.query": "dryad_series_query",
+            "public.report.query": "public_report_query",
+        }[tool_name]
         return GasAgentQueryResponse(
             request_id="", status=result.status, data_mode="public_reference", dataset_id=result.dataset_id,
             model_status="unavailable", parser_source="local_rule_not_llm", intent=intent,
             tools=[tool], evidence_refs=result.evidence_refs, reference_mode="public_reference",
             reference_corpus_id="gas-public-20261124", limitations=result.limitations,
+        )
+
+    def _query_knowledge(self, payload: GasAgentQueryRequest, principal: Principal | None) -> GasAgentQueryResponse:
+        if self.knowledge_service is None or principal is None:
+            tool = GasAgentToolResult(
+                tool_name="knowledge.query", status="unavailable",
+                limitation="燃气来源语料未配置服务端读取身份。",
+            )
+            return GasAgentQueryResponse(
+                request_id="", status="unavailable", data_mode="synthetic", dataset_id=GAS_DATASET_ID,
+                model_status="unavailable", parser_source="local_rule_not_llm", intent="knowledge_query",
+                tools=[tool], error_code="knowledge_unavailable",
+                limitations=["来源语料必须由服务端显式配置，并通过 corpus ACL 授权。"],
+            )
+        result = self.knowledge_service.query(principal, payload.question, limit=5)
+        data = result.model_dump(mode="json")
+        citations = data.pop("citations", [])
+        evidence_refs = list(data.get("evidence_refs", []))
+        tool = GasAgentToolResult(
+            tool_name="knowledge.query", status=result.status,
+            data={**data, "citations": citations}, evidence_refs=evidence_refs,
+            limitation=result.limitation, parameters={"corpus_id": result.corpus_id},
+        )
+        return GasAgentQueryResponse(
+            request_id="", status=result.status, data_mode="synthetic", dataset_id=GAS_DATASET_ID,
+            model_status="unavailable", parser_source="local_rule_not_llm", intent="knowledge_query",
+            tools=[tool], evidence_refs=evidence_refs, reference_mode="public_reference",
+            reference_corpus_id=result.corpus_id,
+            limitations=["本次回答仅引用来源卡和元数据，不返回原始数据或工程计算结论。"],
         )
 
     def _query_benchmark(self, payload: GasAgentQueryRequest) -> GasAgentQueryResponse:
@@ -644,7 +1098,7 @@ class GasAgentService:
             facts = benchmark_facts(report)
             selected = provider.explain(facts, question=payload.question)
             return result.model_copy(update={
-                "model_status": "ready", "parser_source": "qwen_intent", "model_id": MODEL_ID,
+                "model_status": "ready", "parser_source": "qwen_intent", "model_id": provider.model_id,
                 "model_calls": provider.calls, "model_usage": provider.usage, "model_elapsed_ms": provider.elapsed_ms,
                 "explanation": "\n".join(_unique([facts[0], *selected.splitlines(), facts[-1]])),
                 "explanation_source": "qwen_evidence_selection",
@@ -656,6 +1110,37 @@ class GasAgentService:
                 result.model_usage = provider.usage
                 result.model_elapsed_ms = provider.elapsed_ms
             return result
+
+    def _freeform_answer(self, payload: GasAgentQueryRequest) -> GasAgentQueryResponse | None:
+        """未命中只读工具时提供自由对话；业务数值仍只走工具与本地规则。"""
+        # 控制类与 CUV 变更型请求一律不进入模型：保持确定性拒绝/澄清，模型不能改写或执行操作。
+        if _CONTROL_REQUEST.search(payload.question) or _CUV_EDIT.search(payload.question):
+            return None
+        try:
+            provider = LocalGasModel.from_environment()
+            if provider is None or not provider.ready():
+                return None
+            text = provider.chat(payload.question)
+            return GasAgentQueryResponse(
+                request_id="gas-agent-" + secrets.token_hex(8),
+                status="succeeded",
+                data_mode="synthetic",
+                dataset_id=GAS_DATASET_ID,
+                model_status="ready",
+                parser_source="qwen_intent",
+                intent="freeform_chat",
+                tools=[],
+                model_id=provider.model_id,
+                model_calls=provider.calls,
+                model_usage=provider.usage,
+                model_elapsed_ms=provider.elapsed_ms,
+                explanation=text,
+                explanation_source="qwen_freeform",
+                evidence_refs=[],
+                limitations=["自由回答未经工具或证据核验，不构成业务结论、数值依据或操作指令。"],
+            )
+        except ModelUnavailable:
+            return None
 
     def _query(
         self, payload: GasAgentQueryRequest, context: GasAgentContext, *, cuv_comparison: CuvComparisonRead | None,
@@ -724,6 +1209,9 @@ class GasAgentService:
         if intent == "asset_query" and no_asset and re.search(r"[A-Za-z]+-?\d+", payload.question):
             return self._query_local(payload, context=context)
         if intent == "clarify":
+            freeform = self._freeform_answer(payload)
+            if freeform is not None:
+                return freeform
             return self._query_local(payload, context=context)
         if payload.cuv_draft is not None and rule_tool != "cuv.query":
             raise HTTPException(422, "gas_cuv_draft_requires_cuv_query")
@@ -784,7 +1272,7 @@ class GasAgentService:
                     request_id="gas-agent-" + secrets.token_hex(8), status="unavailable",
                     data_mode="synthetic", dataset_id=GAS_DATASET_ID, intent="clarify",
                     tools=[], evidence_refs=[], model_status="ready", parser_source="qwen_intent",
-                    model_id=MODEL_ID, model_calls=provider.calls, model_usage=provider.usage, model_elapsed_ms=provider.elapsed_ms,
+                    model_id=provider.model_id, model_calls=provider.calls, model_usage=provider.usage, model_elapsed_ms=provider.elapsed_ms,
                     limitations=["模型请求澄清；未执行工具。"])
             if plan.tool != rule_tool:
                 raise ModelUnavailable("model_tool_scope_mismatch")
@@ -843,7 +1331,7 @@ class GasAgentService:
                 required_sentences.append(monitoring.explanation())
             explanation = "\n".join(_unique(required_sentences + explanation.splitlines()))
             return result.model_copy(update={"model_status":"ready","parser_source":"qwen_intent",
-                "model_id":MODEL_ID,"model_calls":provider.calls,"model_usage":provider.usage,"model_elapsed_ms":provider.elapsed_ms,
+                "model_id":provider.model_id,"model_calls":provider.calls,"model_usage":provider.usage,"model_elapsed_ms":provider.elapsed_ms,
                 "explanation":explanation,"explanation_source":"qwen_evidence_selection",
                 "limitations":["本地模型仅规划只读工具及选取证据句；无真实GIS、物理风险或设备控制结论。"]})
         except ModelUnavailable as exc:

@@ -38,12 +38,14 @@ from .dataset_api import dataset_router
 from src.gas_application.router import gas_engineering_router, gas_router
 from src.gas_application.service import GasFixtureUnavailable
 from .timeline_api import timeline_router
+from src.paths import project_root
+
 from .runtime import Runtime
 from .provenance import verify_synthetic_snapshot, with_trusted_assessment_provenance
 from .schemas import AssistantRequest, DecisionRequest, FeedbackRequest, RecomputeRequest, ScenarioRequest, SnapshotPayload
 from .store import Conflict, Store, fingerprint
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = project_root()
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 CLIENT_IDS = frozenset({"local-prototype", "unified-react"})
 logger = logging.getLogger(__name__)

@@ -5,10 +5,10 @@ export const assetTypes: Record<GasAsset["asset_type"], string> = {
   regulator: "调压节点", junction: "普通节点",
 };
 export const eventKinds: Record<GasEvent["event_kind"], string> = {
-  given_fault: "给定故障", given_isolation: "给定隔离", synthetic_observation: "合成观察",
+  given_fault: "假设故障", given_isolation: "假设关阀", synthetic_observation: "模拟监测",
 };
 export const eventStates: Record<NonNullable<GasEvent["state"]>, string> = {
-  synthetic_given: "合成给定", open: "待处理", acknowledged: "已确认", closed: "已关闭",
+  synthetic_given: "演示设定", open: "待处理", acknowledged: "已确认", closed: "已关闭",
 };
 type LocatedObject = Pick<GasAsset, "data_mode" | "source_status" | "location_status" | "location">;
 export function hasAuthorizedGasLocation(item: LocatedObject): boolean {
@@ -26,4 +26,22 @@ export function gasLocationReason(item: LocatedObject): string {
 }
 export function relatedAssetIds(event: GasEvent): string[] {
   return [...new Set(event.asset_ids ?? [])];
+}
+
+/** The case fault used as the official explanation demo. Returns null when that event is not loaded. */
+export function faultDemoRoute(events: readonly GasEvent[]): { gasEventId: string; gasAssetId: string } | null {
+  const fault = events.find((item) => item.event_kind === "given_fault" && (item.asset_ids ?? []).includes("syn-gas-pipe-K-001"))
+    ?? events.find((item) => item.event_kind === "given_fault");
+  if (!fault) return null;
+  const assetId = (fault.asset_ids ?? []).find((id) => id.includes("-pipe-")) ?? fault.asset_ids?.[0];
+  return assetId ? { gasEventId: fault.event_id, gasAssetId: assetId } : null;
+}
+
+/** Chinese label for an event. The API title can contain raw enum names, so prefer the kind and pipe id. */
+export function eventLabel(event: GasEvent): string {
+  const kind = eventKinds[event.event_kind];
+  const pipe = (event.asset_ids ?? []).find((id) => id.includes("-pipe-"))?.replace(/^syn-gas-pipe-/, "");
+  const title = event.title && /[\u4e00-\u9fa5]/.test(event.title) && !/given_|synthetic_|syn-gas-/.test(event.title)
+    ? event.title : undefined;
+  return title ?? (pipe ? `${kind} · ${pipe}` : kind);
 }

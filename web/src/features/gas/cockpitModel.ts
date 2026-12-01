@@ -1,9 +1,9 @@
 import type { GasCaseResponse } from "./types";
 
 export const GAS_WINDOWS = {
-  topology: "中央管网拓扑", scenario: "事件与情景", timeline: "处置时间线", impact: "故障与隔离影响",
-  selected: "事件与资产详情", services: "服务对象清单", layers: "图层管理", data: "数据接入状态",
-  evidence: "证据与版本", boundary: "评价边界", tasks: "任务与智能体入口",
+  topology: "管网地图", scenario: "监测预警", timeline: "处置过程", impact: "影响范围",
+  selected: "当前对象", services: "影响用户", layers: "图层", data: "数据情况",
+  evidence: "依据材料", boundary: "使用边界", tasks: "智能问答",
 } as const;
 export type GasWindowId = keyof typeof GAS_WINDOWS;
 export const PRIMARY_GAS_WINDOWS: GasWindowId[] = ["scenario", "topology", "selected", "timeline", "tasks"];

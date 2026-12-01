@@ -3,15 +3,24 @@ import type { GasAsset, GasEvent, GasObservationRef } from "../contracts/platfor
 export const GAS_ASSET_PAGE_SIZE = 50;
 export const GAS_ASSET_TYPES = ["pipe", "valve", "node", "source", "consumer", "regulator", "junction"] as const satisfies readonly GasAsset["asset_type"][];
 export type GasMode = "overview" | "risk" | "emergency";
-export type GasLayout = "command" | "analysis" | "compact";
+export type GasLayout = "screen" | "command" | "analysis" | "compact";
 export type GasMap = "topology" | "gis";
+export const GAS_STEPS = ["select", "trigger", "impact", "compare", "explain"] as const;
+export type GasStep = (typeof GAS_STEPS)[number];
+export const GAS_TOPICS = ["assets", "monitoring", "alerts", "cuv", "governance", "report", "research", "assistant"] as const;
+export type GasTopic = (typeof GAS_TOPICS)[number];
 export const PROJECT_GAS_MAP: GasMap = "gis";
 export interface GasEngineeringRoute {
   gasEventId?: string;
   gasAssetId?: string;
   gasObservation?: GasObservationRef;
+  topic?: GasTopic;
   assetPage: number;
   assetType?: GasAsset["asset_type"];
+  /** True when the visitor pinned a layout in the URL instead of using the edition default. */
+  gasLayoutPinned?: boolean;
+  /** True when the address itself names gis or topology, rather than inheriting the edition default. */
+  gasMapPinned?: boolean;
   gasSection: "events" | "assets" | "analysis" | "assistant";
   gasMode?: GasMode;
   gasLayout?: GasLayout;
@@ -21,6 +30,7 @@ export interface GasEngineeringRoute {
   gasEventState?: NonNullable<GasEvent["state"]>;
   gasDistrictId?: string;
   gasSubnetId?: string;
+  gasStep?: GasStep;
   gasRouteError?: string;
 }
 export function gasObservationRef(value: unknown): value is GasObservationRef {
@@ -39,12 +49,16 @@ export function parseGasEngineeringRoute(segments: string[], params: URLSearchPa
     assetType: GAS_ASSET_TYPES.find((type) => type === params.get("type")),
     gasSection: params.get("tab") === "assets" ? "assets" : "events",
     gasMode: ["overview", "risk", "emergency"].includes(params.get("mode") ?? "") ? params.get("mode") as GasMode : "overview",
-    gasLayout: ["command", "analysis", "compact"].includes(params.get("layout") ?? "") ? params.get("layout") as GasLayout : "command",
+    gasLayout: ["screen", "command", "analysis", "compact"].includes(params.get("layout") ?? "") ? params.get("layout") as GasLayout : "command",
+    gasLayoutPinned: params.has("layout"),
+    topic: GAS_TOPICS.find((topic) => topic === params.get("topic")),
     gasMap: map === "gis" || map === "topology" ? map : defaultMap,
+    gasMapPinned: map === "gis" || map === "topology",
     gasCatalogueOpen: params.get("catalogue") === "1",
     gasEventKind: (["given_fault", "given_isolation", "synthetic_observation"] as const).find((kind) => kind === params.get("eventKind")),
     gasEventState: (["synthetic_given", "open", "acknowledged", "closed"] as const).find((state) => state === params.get("eventState")),
     gasDistrictId: /^500[12]\d{2}$/.test(params.get("district") ?? "") ? params.get("district")! : undefined,
+    gasStep: GAS_STEPS.find((step) => step === params.get("step")),
     gasSubnetId: (map === "gis" || map === "topology" ? map : defaultMap) === "topology"
       && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(params.get("subnet") ?? "")
       ? params.get("subnet")! : undefined,
@@ -104,12 +118,14 @@ export function gasEngineeringPath(route: Partial<GasEngineeringRoute> = {}, def
   if (route.assetType) params.set("type", route.assetType);
   const defaultMode = section === "analysis" ? "risk" : "overview";
   if (route.gasMode && route.gasMode !== defaultMode) params.set("mode", route.gasMode);
-  if (route.gasLayout && route.gasLayout !== "command") params.set("layout", route.gasLayout);
-  if (route.gasMap && route.gasMap !== defaultMap) params.set("map", route.gasMap);
+  if (route.gasLayout && (route.gasLayout !== "command" || route.gasLayoutPinned)) params.set("layout", route.gasLayout);
+  if (route.gasMap && (route.gasMap !== defaultMap || (route.gasSection === "assets" && route.gasAssetId))) params.set("map", route.gasMap);
   if (route.gasCatalogueOpen && route.gasAssetId) params.set("catalogue", "1");
   if (route.gasEventKind) params.set("eventKind", route.gasEventKind);
   if (route.gasEventState) params.set("eventState", route.gasEventState);
   if (route.gasDistrictId) params.set("district", route.gasDistrictId);
+  if (route.gasStep && route.gasStep !== "select") params.set("step", route.gasStep);
+  if (route.topic) params.set("topic", route.topic);
   if ((route.gasMap ?? defaultMap) === "topology" && route.gasSubnetId) params.set("subnet", route.gasSubnetId);
   if (gasObservationRef(route.gasObservation)) {
     params.set("observation", route.gasObservation.observation_id);

@@ -2,14 +2,19 @@ import { useMemo } from "react";
 import { PRODUCT_EDITION } from "../../shared/config/productEdition";
 import { useGasCockpit } from "./GasCockpitProvider";
 import { GasReadError, GasEvidence } from "./GasDetails";
-import { eventKinds, eventStates } from "./presentation";
+import { eventKinds, eventStates, faultDemoRoute } from "./presentation";
 import { sortEventsByPriority, summarizeCuvReadiness, summarizeRiskReadiness } from "./cockpitModel";
 import { summarizeDistrictReadiness } from "./chongqingDistricts";
 
 export function GasEventPanel() {
   const c = useGasCockpit();
   const filtered = (c.events.data?.items ?? []).filter(
-    (item) => (c.eventKind === "all" || item.event_kind === c.eventKind) && (c.eventState === "all" || item.state === c.eventState),
+    (item) => (c.eventKind === "all" || item.event_kind === c.eventKind)
+      && (c.eventState === "all" || item.state === c.eventState)
+      // An administrative selection is a data scope. Events without a server
+      // district mapping stay out of the district view instead of being shown
+      // as if they belonged to the selected district.
+      && (!c.selectedDistrictId || item.district_id === c.selectedDistrictId),
   );
   const items = useMemo(() => sortEventsByPriority(filtered), [filtered]);
   const readiness = useMemo(() => summarizeRiskReadiness(c.caseView.data, c.events.data), [c.caseView.data, c.events.data]);
@@ -56,7 +61,7 @@ export function GasEventPanel() {
       <small>{item.event_id} · {item.district_id ?? "未映射区县"}</small>
       <span>{item.state ? eventStates[item.state] : "unknown"} · risk:{item.risk_status ?? "unavailable"} · {item.data_mode}</span>
     </button>)}</div>
-    {c.events.data && !items.length ? <p className="gas-window-note">当前筛选没有事件，不推断高危对象。</p> : null}
+    {c.events.data && !items.length ? <p className="gas-window-note">当前筛选范围没有已登记事件，不推断高危对象。{c.selectedDistrictId ? "未映射区县的合成事件不会混入本区县视图。" : ""}</p> : null}
     <details className="gas-scenario-conditions" open={c.mode === "emergency"}><summary>给定情景条件</summary><dl className="gas-fields">
       <div><dt>情景</dt><dd>{c.caseView.data?.scenario_id ?? "unknown"}</dd></div>
       <div><dt>隔离方案</dt><dd>{c.caseView.data?.plan_id ?? "unknown"}</dd></div>
@@ -67,7 +72,7 @@ export function GasEventPanel() {
     <details className="gas-district-summary-card" data-testid="gas-district-summary-card">
       <summary>区县资产与告警汇总 · {districtSummary.backendStatus}</summary>
       <dl className="gas-fields">
-        <div><dt>区县接口</dt><dd>{districtSummary.backendTotal} / 38 区县</dd></div>
+        <div><dt>区县接口</dt><dd>{districtSummary.backendTotal} / 37 区县</dd></div>
         <div><dt>映射事件</dt><dd>{districtSummary.mappedEventCount} / {(c.events.data?.items ?? []).length}</dd></div>
         <div><dt>已选区县</dt><dd>{districtSummary.selectedDistrict ? districtSummary.selectedDistrict.name : "未选"}</dd></div>
       </dl>
@@ -85,16 +90,46 @@ export function GasTimelinePanel() {
     <div className="gas-timeline-controls"><button type="button" onClick={c.resetTimeline}>重置</button>
       <button type="button" className="gas-timeline-play" onClick={c.timeline.playing ? c.pause : c.play} disabled={c.reducedMotion || c.timelineEvents.length < 2}>{c.timeline.playing ? "暂停" : "播放"}</button>
       <span>{c.reducedMotion ? "减少动态" : c.timelineEvents.length ? `阶段 ${c.timeline.index + 1} / ${c.timelineEvents.length}` : "无可回放事件"}</span>
-      <span className="gas-cuv-pill" title="CUV边界：仅图连通；概率、PIR和热点模型未就绪">CUV：仅图连通</span>
-      <small title="给定场景相对小时，非专业预测；播放不写浏览器历史。">合成给定事件 · 非预测</small></div>
+      <span className="gas-cuv-pill" title="这里只说明管网是否还能连通，不代表真实供气或泄漏概率">只看连通</span>
+      <small title="演示设定的相对时刻，不是预测，也不会写入浏览记录。">演示过程，不是预测</small></div>
     <div className="gas-timeline-track">{c.timelineEvents.map((item, index) => <button type="button" key={item.event_id} className={`gas-timeline-event${index === c.timeline.index ? " is-active" : ""}`}
-      aria-pressed={index === c.timeline.index} onClick={() => c.selectTimeline(index)}><span className="gas-timeline-time">{item.time_hours} h</span><strong>{eventKinds[item.kind]}</strong><small>{item.current_unreachable_node_ids.length} 个图不可达节点 · {item.newly_affected_service_ids.length} 新增受影响</small></button>)}</div>
+      aria-pressed={index === c.timeline.index} onClick={() => c.selectTimeline(index)}><span className="gas-timeline-time">{item.time_hours === 0 ? "开始" : item.time_hours < 1 ? `${Math.round(item.time_hours * 60)}分` : `${item.time_hours}小时`}</span><strong>{eventKinds[item.kind]}</strong><small>连通中断 {item.current_unreachable_node_ids.length} 个节点 · 新影响 {item.newly_affected_service_ids.length} 处</small></button>)}</div>
   </div>;
+}
+
+function statusSentence(status: string) {
+  if (status.startsWith("unsupported")) return "本能力不支持";
+  if (status === "unavailable") return "暂无数据";
+  if (status === "ready") return "可计算";
+  if (status.includes("synthetic")) return "合成演示";
+  if (status === "unknown") return "未知";
+  return status;
 }
 
 export function GasImpactPanel() {
   const c = useGasCockpit();
-  const active = c.timelineEvents[c.timeline.index] ?? null;
+  const assetId = c.route.gasAssetId;
+  const eventId = c.route.gasEventId;
+  const events = c.events.data?.items ?? [];
+  const scoped = Boolean(assetId || eventId);
+  const related = events.filter((item) =>
+    (eventId ? item.event_id === eventId : true) && (assetId ? (item.asset_ids ?? []).includes(assetId) : true));
+  const phaseIds = new Set(related.map((item) => item.event_id));
+  const phase = scoped
+    ? c.timelineEvents.find((item) => phaseIds.has(item.event_id)) ?? null
+    : c.timelineEvents[c.timeline.index] ?? null;
+  const active = phase;
+  if (scoped && (c.events.status === "succeeded" || c.events.status === "failed") && related.length === 0) {
+    const target = faultDemoRoute(events);
+    return <section className="gas-impact-panel" data-testid="gas-cuv-summary">
+      <h3>影响范围</h3>
+      <p>没有可计算的事件影响。</p>
+      {target ? <button type="button" onClick={() => c.go({
+        gasEventId: target.gasEventId, gasAssetId: target.gasAssetId, gasSection: "events",
+        gasMap: "topology", gasStep: "explain", topic: undefined,
+      })}>转到故障演示</button> : <p>当前案例里还没有可跳转的故障演示。</p>}
+    </section>;
+  }
   const cuv = useMemo(
     () => summarizeCuvReadiness(c.caseView.data, active, {
       data: c.capabilityResponse.data,
@@ -116,7 +151,7 @@ export function GasImpactPanel() {
     <h4>未就绪模型维度（不编造算法公式）</h4>
     <ul className="gas-cuv-boundaries" data-testid="gas-cuv-boundaries">
       {cuv.boundaries.map((item) => (
-        <li key={item.key}><strong>{item.label}</strong> <code>{item.status}</code><span>{item.reason}</span></li>
+        <li key={item.key} data-status={item.status}><strong>{item.label}</strong> <span>{statusSentence(item.status)}</span><span>{item.reason}</span></li>
       ))}
     </ul>
     <p className="gas-window-note">仅为给定合成图通路结果，不等同真实停气范围、泄漏风险或复气许可。</p></section>;
@@ -128,7 +163,7 @@ export function GasLayersPanel() {
     <strong className="gas-layer-group-title">合成拓扑图层</strong>
     {(["edges", "nodes", "impact", "labels"] as const).map((layer) => <label key={layer}><input type="checkbox" checked={c.layers[layer]} onChange={() => c.toggleLayer(layer)} />{({ edges: "管段基础关系", nodes: "拓扑节点状态", impact: "图不可达覆盖", labels: "关键标签" })[layer]}</label>)}
     <strong className="gas-layer-group-title">重庆 GIS 图层接口</strong>
-    {(["adminRegions", "authorizedAssets", "authorizedEvents"] as const).map((layer) => <label key={layer}><input type="checkbox" checked={c.gisLayers[layer]} onChange={() => c.toggleGisLayer(layer)} />{({ adminRegions: "重庆行政区划(参考)", authorizedAssets: "授权设施点位图层", authorizedEvents: "授权事件点位图层" })[layer]}</label>)}
+    {(["adminRegions", "authorizedAssets", "authorizedEvents"] as const).map((layer) => <label key={layer}><input type="checkbox" checked={c.gisLayers[layer]} onChange={() => c.toggleGisLayer(layer)} />{({ adminRegions: "重庆区县", authorizedAssets: "真实管线", authorizedEvents: "真实事件" })[layer]}</label>)}
     <p className="gas-window-note">此处与中央拓扑/GIS共用同一图层状态，不改变服务端结果。</p></div>;
 }
 

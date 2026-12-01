@@ -1,6 +1,6 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { GasM2Binding, GasTopicSelection } from "../../shared/contracts/platform";
-import { CHONGQING_DISTRICTS, findChongqingDistrict } from "./chongqingDistricts";
+import { findChongqingDistrict } from "./chongqingDistricts";
 import { useGasCockpit } from "./GasCockpitProvider";
 import { GasReadError } from "./GasDetails";
 import { useGasRead } from "./useGasRead";
@@ -38,6 +38,7 @@ export function GasTopicPanel({ workspace, openQuality }: {
   const c = useGasCockpit();
   const { resource, district, districtId, geographic, subnet, asset, title } = workspace;
   const topic = resource.data;
+  const [exportNote, setExportNote] = useState<string>();
 
   function move(map: "gis" | "topology", subnetId?: string, assetId?: string) {
     c.go({ gasMap: map, gasDistrictId: undefined, gasSubnetId: subnetId, gasAssetId: assetId, gasEventId: undefined,
@@ -45,7 +46,7 @@ export function GasTopicPanel({ workspace, openQuality }: {
   }
 
   return <section className="gas-topic" aria-label="燃气数据导航" data-testid="gas-data-topic" data-topic-level={topic?.level}>
-    <header><h3>{geographic ? "重庆区县专题" : "演示数据导航"}</h3><span>{geographic ? "GIS 行政参考" : "DEMO / SYNTHETIC"}</span></header>
+    <header><h3>{geographic ? "重庆区县" : "演示数据"}</h3><span>{geographic ? "区县范围" : "演示数据"}</span></header>
     <nav className="gas-topic-actions" aria-label="专题位置">
       <button type="button" onClick={() => move("gis")}>重庆全市</button>
       {geographic && district && <span aria-current="page">{district.name}</span>}
@@ -53,24 +54,21 @@ export function GasTopicPanel({ workspace, openQuality }: {
       {!geographic && subnet && <button type="button" onClick={() => move("topology", subnet)}>子网</button>}
       {!geographic && asset && <span aria-current="page">管段/设备</span>}
     </nav>
-    {geographic ? <label className="gas-topic-select">区县
-      <select aria-label="专题区县" value={districtId ?? ""} onChange={event => c.selectDistrict(event.target.value || null)}>
-        <option value="">重庆全市</option>
-        {CHONGQING_DISTRICTS.map(item => <option key={item.district_id} value={item.district_id}>{item.name}</option>)}
-      </select>
-    </label> : null}
-    {resource.status === "loading" && <p role="status">正在读取 M2 登记…</p>}
+    {geographic ? <p className="gas-window-note">区县跟随地图：{district?.name ?? "重庆全市"}</p> : null}
+    {resource.status === "loading" && <p role="status">正在读取区县资料…</p>}
     {resource.error && <GasReadError error={resource.error} retry={resource.retry} label="重试专题" />}
     {topic && <>
       <h4>{title}</h4>
       <dl className="gas-topic-metrics">
-        <div><dt>登记资产</dt><dd>{topic.registered_assets}</dd></div>
-        <div><dt>登记事件</dt><dd>{topic.registered_events}</dd></div>
-        <div><dt>字段完整率</dt><dd>{formatGasMetric(topic.field_completeness)}</dd></div>
+        <div><dt>{geographic ? "真实管线" : "登记资产"}</dt><dd>{topic.registered_assets}</dd></div>
+        <div><dt>{geographic ? "真实事件" : "登记事件"}</dt><dd>{topic.registered_events}</dd></div>
+        <div><dt>资料完整度</dt><dd>{formatGasMetric(topic.field_completeness)}</dd></div>
       </dl>
       {geographic ? <>
-        <p className="gas-topic-empty" data-testid="gas-topic-authorized-empty">当前登记仅有行政参考。授权燃气管线坐标 unavailable，实际覆盖未知。</p>
-        <details><summary>授权子网登记（{topic.subnets.length}）</summary><p>当前范围无获准展示的子网、管段、设备和事件。</p></details>
+        <p className="gas-topic-empty" data-testid="gas-topic-authorized-empty">{topic.registered_assets === 0 && topic.registered_events === 0
+          ? "无设施登记，不作运营结论。这是行政参考专题，不是系统故障。"
+          : "地图只显示行政区划和已授权坐标。"}</p>
+        <details><summary>真实管网登记（{topic.subnets.length}）</summary><p>当前范围没有可展示的真实管段、设备和事件。</p></details>
         {topic.administrative_source_uri && <p><a href={topic.administrative_source_uri} target="_blank" rel="noreferrer">行政区划来源</a></p>}
       </> : <>
         {!subnet && <div className="gas-topic-actions">
@@ -92,11 +90,19 @@ export function GasTopicPanel({ workspace, openQuality }: {
           onClick={() => c.selectEvent(id)}>{id.replace(/^syn-gas-event-/, "")}</button></li>)}</ul></details>
       </>}
       <div className="gas-topic-actions">
-        {geographic && <button type="button" onClick={() => move("topology")}>打开独立合成拓扑</button>}
+        {geographic && <button type="button" onClick={() => move("topology")}>查看管网示意图</button>}
         <button type="button" onClick={openQuality}>数据质量工作台</button>
-        <button type="button" onClick={() => downloadGasFile("gas-topic-" + (districtId ?? topic.level), topicPrintReport(topic, title), "html")}>
+        <button type="button" onClick={() => {
+          try {
+            downloadGasFile("gas-topic-" + (districtId ?? topic.level), topicPrintReport(topic, title), "html");
+            setExportNote("已生成 HTML，开始下载");
+          } catch (error) {
+            setExportNote(error instanceof Error ? error.message : "导出失败");
+          }
+        }}>
           导出专题打印版
         </button>
+        {exportNote ? <p role="status">{exportNote}</p> : null}
       </div>
     </>}
   </section>;

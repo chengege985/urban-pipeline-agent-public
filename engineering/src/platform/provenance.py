@@ -10,8 +10,12 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from src.paths import project_root
+
 from .schemas import RecomputeRequest, SnapshotPayload
 from .store import canonical, fingerprint
+
+ROOT = project_root()
 
 EXPECTED_FIXTURE_VERSION = "m1a-unified-1.0.0"
 FIXTURE_MANIFEST = "m1a_unified_manifest.json"
@@ -42,8 +46,8 @@ def _rejected() -> HTTPException:
 
 def _fixture_root() -> Path:
     raw = os.getenv("WATER_SYNTHETIC_FIXTURE_ROOT", "").strip()
-    candidate = Path(raw).expanduser() if raw else Path(__file__).resolve().parents[2] / "data" / "synthetic"
-    code_root = Path(__file__).resolve().parents[2]
+    candidate = Path(raw).expanduser() if raw else ROOT / "data" / "synthetic"
+    code_root = ROOT
     default_root = code_root / "data" / "synthetic"
     try:
         if candidate.is_symlink():

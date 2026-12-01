@@ -72,8 +72,8 @@
 .gas-cockpit-unified.gas-workbench.gas-sprint-cockpit .gas-unified-workspace {
   --gas-left: clamp(208px, 17vw, 280px);
   --gas-right: clamp(270px, 23vw, 365px);
-  /* Keep the timeline and task dock readable at 1280×720 and 1600×900. */
-  grid-template-rows: minmax(0, 1fr) 180px;
+  grid-template-rows: minmax(0, 1fr) 108px;
+  grid-template-areas: "scenario topology selected" "scenario timeline selected";
 }
 .gas-cockpit-unified.gas-workbench.gas-sprint-cockpit .gas-layout-analysis {
   --gas-right: clamp(280px, 25vw, 395px);
@@ -81,7 +81,7 @@
 .gas-cockpit-unified.gas-workbench.gas-sprint-cockpit .gas-layout-compact {
   --gas-left: clamp(194px, 15vw, 226px);
   --gas-right: clamp(255px, 20vw, 324px);
-  grid-template-rows: minmax(0, 1fr) 168px;
+  grid-template-rows: minmax(0, 1fr) 108px;
 }
 .gas-sprint-cockpit .gas-window-topology .gas-window-body {
   background: var(--gas-surface-0);

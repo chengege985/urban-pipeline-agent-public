@@ -211,7 +211,7 @@ try {
     await page.getByRole("button",{name:/智能助手/}).click();
     const panel=page.getByTestId("gas-agent-dialog");
     await panel.getByTestId("gas-agent-tools-status").filter({hasText:"ready"}).waitFor();
-    await panel.getByLabel("燃气自然语言输入").fill("目前支持哪些CUV分析？");
+    await panel.getByLabel("燃气自然语言输入").fill("当前有哪些能力和只读工具可用？");
     const query=page.waitForResponse(r=>r.url().endsWith("/agent/query")&&r.request().method()==="POST");
     await panel.getByRole("button",{name:"发送查询",exact:true}).click();
     const response=await query;assert.equal(response.status(),200);

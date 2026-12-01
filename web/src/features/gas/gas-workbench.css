@@ -80,10 +80,34 @@
 .gas-workbench .gas-count-explanation { position: absolute; top: calc(100% - 15px); right: 0; z-index: 20; color: var(--gas-ink-2); font-size: 11px; max-width: min(560px,90vw); }
 .gas-workbench .gas-count-explanation summary { text-align: right; cursor: pointer; }
 .gas-workbench .gas-count-explanation p { background: var(--gas-surface-1); padding: 12px; border: 1px solid var(--gas-border); box-shadow: var(--gas-shadow); font-size: 12px; }
-.gas-cockpit-unified.gas-workbench .gas-unified-workspace { --gas-left: 280px; --gas-right: 322px; grid-template-columns: var(--gas-left) minmax(0,1fr) var(--gas-right); grid-template-rows: minmax(0,1fr) 176px; gap: 12px; grid-template-areas: "scenario topology selected" "tasks timeline selected"; }
+.gas-cockpit-unified.gas-workbench .gas-unified-workspace { --gas-left: 300px; --gas-right: 322px; grid-template-columns: var(--gas-left) minmax(0,1fr) var(--gas-right); grid-template-rows: minmax(0,1fr) 112px; gap: 8px; grid-template-areas: "scenario topology selected" "scenario timeline selected"; height: auto; min-height: 0; overflow: hidden; }
 .gas-cockpit-unified.gas-workbench .gas-layout-analysis { --gas-left: 300px; --gas-right: 360px; }
-.gas-cockpit-unified.gas-workbench .gas-layout-compact { --gas-left: 230px; --gas-right: 280px; grid-template-rows: minmax(0,1fr) 134px; }
-.gas-cockpit-unified.gas-workbench .gas-window { border: 1px solid var(--gas-border); border-radius: var(--gas-radius); background: var(--gas-surface-1); box-shadow: var(--gas-shadow); overflow: hidden; }
+.gas-cockpit-unified.gas-workbench .gas-layout-compact { --gas-left: 230px; --gas-right: 280px; grid-template-rows: minmax(0,1fr) 108px; }
+.gas-cockpit-unified.gas-workbench .gas-window { height: 100%; border: 1px solid var(--gas-border); border-radius: var(--gas-radius); background: var(--gas-surface-1); box-shadow: var(--gas-shadow); overflow: hidden; display: flex; flex-direction: column; }
+.gas-cockpit-unified.gas-workbench .gas-window-tasks { display: none; }
+.gas-asset-focus .gas-unified-workspace { grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); grid-template-rows: minmax(0, 1fr); grid-template-areas: "topology selected"; }
+.gas-cockpit-unified.gas-workbench.gas-asset-focus .gas-window-scenario,
+.gas-cockpit-unified.gas-workbench.gas-asset-focus .gas-window-timeline,
+.gas-cockpit-unified.gas-workbench.gas-asset-focus .gas-window-tasks,
+.gas-cockpit-unified.gas-workbench.gas-asset-focus .gas-splitter { display: none; }
+.gas-asset-crumb { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.gas-asset-crumb button { padding: 3px 8px; }
+.gas-sprint-cockpit .gas-assistant-entry { position: fixed; right: 16px; bottom: 16px; z-index: 30; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+.gas-business { display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1; overflow: auto; padding: 4px 2px 12px; }
+.gas-business-crumb, .gas-asset-crumb { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.gas-business-intro h2 { margin: 0; font-size: 22px; }
+.gas-business-intro p, .gas-business-empty { margin: 4px 0 0; color: var(--gas-ink-2); }
+.gas-business-monitoring { background: transparent; }
+.gas-business-monitoring .gas-alert-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; max-height: none; }
+.gas-alert-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; border: 1px solid var(--gas-border); border-radius: 8px; background: color-mix(in srgb, var(--gas-surface-1) 88%, transparent); }
+.gas-alert-group h3 { display: flex; justify-content: space-between; margin: 0; font-size: 13px; }
+.gas-business-cuv { max-width: 1100px; }
+.gas-cuv-pick, .gas-cuv-board { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.gas-cuv-pick article, .gas-cuv-board article { padding: 14px; border: 1px solid var(--gas-border); border-radius: 10px; background: var(--gas-surface-1); }
+.gas-cuv-board article[aria-current="true"] { border-color: var(--gas-brand); }
+.gas-cuv-board > p, .gas-cuv-board > .gas-cuv-links, .gas-cuv-board > details { grid-column: 1 / -1; }
+.gas-cockpit-unified.gas-workbench .gas-window-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.gas-cockpit-unified.gas-workbench .gas-alert-list { max-height: none; min-height: 0; }
 .gas-cockpit-unified.gas-workbench .gas-window-head { min-height: 42px; align-items: center; padding: 7px 12px; background: transparent; border-bottom: 1px solid var(--gas-border); flex-shrink: 0; gap: 7px; }
 .gas-cockpit-unified.gas-workbench .gas-window-head h2 { margin: 0; color: var(--gas-ink-1); font-size: 14px; line-height: 1.5; white-space: nowrap; }
 .gas-cockpit-unified.gas-workbench .gas-window-close { padding: 0; background: transparent; border-color: transparent; margin-left: auto; flex-shrink: 0; width: 22px; height: 22px; }
@@ -150,7 +174,13 @@
 .gas-cockpit-unified.gas-workbench .gas-node-source rect { fill: var(--gas-sea); stroke: var(--gas-ink-1); }
 .gas-cockpit-unified.gas-workbench .gas-node-valve rect { fill: var(--gas-warn-soft); stroke: var(--gas-warn); }
 .gas-cockpit-unified.gas-workbench .gas-node-regulator circle { fill: var(--gas-brand-soft); stroke: var(--gas-brand); }
-.gas-cockpit-unified.gas-workbench .gas-topology-node.is-unreachable :is(circle,rect) { fill: var(--gas-danger-soft); stroke: var(--gas-danger); }
+.gas-cockpit-unified.gas-workbench .gas-topology-node.is-unreachable :is(circle,rect) { fill: #4a1d24; stroke: #ff7b69; }
+.gas-cockpit-unified.gas-workbench .gas-topology-node.gas-node-junction circle { fill: #12384e; stroke: #7fd0ff; }
+.gas-cockpit-unified.gas-workbench .gas-topology-node.gas-node-source rect { fill: #0e6f86; stroke: #9df6ff; }
+.gas-cockpit-unified.gas-workbench .gas-topology-node.gas-node-valve rect { fill: #3d2610; stroke: #f0a15e; }
+.gas-cockpit-unified.gas-workbench .gas-topology-node.gas-node-regulator circle { fill: #12324a; stroke: #ffb366; }
+.gas-cockpit-unified.gas-workbench .gas-pipe-flow { stroke: #baf9ff; animation: gasFlow 2.4s linear infinite; }
+.gas-cockpit-unified.gas-workbench .gas-topology-edge.is-disabled { stroke: #ff8d62; animation: gasFault 1.4s ease-in-out infinite; }
 .gas-cockpit-unified.gas-workbench .gas-topology-node.is-selected :is(circle,rect), .gas-workbench .gas-topology-node:focus-visible :is(circle,rect) { stroke: var(--gas-brand-strong); stroke-width: 3.5; filter: none; }
 .gas-workbench .gas-topology-node text { fill: var(--gas-ink-1); }
 .gas-workbench .gas-gis-chongqing-boundary { fill: var(--gas-map-land); stroke: var(--gas-map-line); }
@@ -182,7 +212,7 @@
   .gas-workbench .gas-record-summary dl > div { padding: 9px; }
   .gas-workbench .gas-record-summary dt { font-size: 11px; }
   .gas-cockpit-unified.gas-workbench .gas-record-summary dd { font-size: 24px; }
-  .gas-cockpit-unified.gas-workbench .gas-unified-workspace { --gas-left: 220px; --gas-right: 270px; gap: 8px; grid-template-rows: minmax(0,1fr) 152px; }
+  .gas-cockpit-unified.gas-workbench .gas-unified-workspace { --gas-left: 280px; --gas-right: 270px; gap: 8px; grid-template-rows: minmax(0,1fr) 108px; }
   .gas-cockpit-unified.gas-workbench .gas-layout-analysis { --gas-left: 238px; --gas-right: 294px; }
   .gas-cockpit-unified.gas-workbench .gas-layout-compact { --gas-left: 196px; --gas-right: 244px; }
   .gas-cockpit-unified.gas-workbench .gas-window-head { padding: 5px 8px; min-height: 36px; }
@@ -398,3 +428,18 @@
 .gas-pilot-topology > div { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
 .gas-pilot-topology > div code { overflow-wrap: anywhere; }
 .gas-pilot-topology > div span { flex: 1 0 32px; border-top: 3px solid var(--gas-brand-strong); }
+
+/* 选中管段的可读标记：端点、编号、异常态。只是示意，不是真实管位。 */
+.gas-pipe-tag { fill: var(--gas-ink-1); font-size: 14px; font-weight: 700; paint-order: stroke; stroke: var(--gas-surface-0); stroke-width: 4px; pointer-events: none; }
+.gas-pipe-end { fill: var(--gas-brand-strong); stroke: var(--gas-surface-0); stroke-width: 1.6; pointer-events: none; }
+.gas-pipe-end.is-fault { fill: var(--gas-warn); }
+.gas-cuv-bound { margin: 2px 0 10px; font-size: 12.5px; color: var(--gas-ink-2); }
+.gas-explain-gap { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--gas-warn); background: var(--gas-surface-1); }
+.gas-explain-gap p { margin: 0 0 6px; }
+.gas-asset-lead { margin: 0 0 6px; font-weight: 650; color: var(--gas-ink-1); }
+.gas-business-empty { margin: 10px 0; padding: 10px 12px; border-left: 3px solid var(--gas-warn); background: var(--gas-surface-1); }
+/* 默认收起的处置时间线不占版面；需要在高级设置里再打开。 */
+.gas-cockpit-unified.gas-workbench .gas-hidden-slot.gas-window-timeline { display: none; }
+/* 时间线收起时，空间视图铺满下半区，不留空槽。 */
+.gas-cockpit-unified.gas-workbench .gas-unified-workspace:has(> .gas-hidden-slot.gas-window-timeline) > .gas-window-topology { grid-row: 1 / -1; }
+.gas-cockpit-unified.gas-workbench .gas-unified-workspace:has(> .gas-hidden-slot.gas-window-timeline) > .gas-splitter.is-row { display: none; }

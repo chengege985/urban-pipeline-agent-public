@@ -39,9 +39,9 @@ export function gasAgentPresentation(agent: {
   const model = agent.health?.model_status;
   const parser = agent.health?.parser_source;
   if (model === "ready" && parser === "qwen_intent" && agent.result?.model_status !== "unavailable")
-    return { tone: "ready", label: "Qwen 在线", detail: agent.result?.model_id ?? "模型服务就绪；发送后查看实际模型与证据。" };
-  if (model === "starting") return { tone: "pending", label: "Qwen 启动中", detail: "预热期间可使用只读规则查询。" };
+    return { tone: "ready", label: "助手在线", detail: "可以提问。回答会附上查到的证据，不能代替现场判断。" };
+  if (model === "starting") return { tone: "pending", label: "助手启动中", detail: "启动期间仍可查询已登记的管网和事件。" };
   if (agent.health?.tools_status === "ready")
-    return { tone: "fallback", label: model === "ready" ? "本次规则查询" : "只读工具可用", detail: model === "ready" ? "服务检测就绪，但本次结果来自 local_rule_not_llm；不将规则结果标为模型推理。" : "模型当前不可用；local_rule_not_llm 为明确标记的规则降级。" };
+    return { tone: "fallback", label: "可以查询", detail: "当前按已登记资料回答，不把规则结果说成模型推断。" };
   return { tone: "pending", label: "状态待确认", detail: "尚未确认模型与工具是否可用。" };
 }

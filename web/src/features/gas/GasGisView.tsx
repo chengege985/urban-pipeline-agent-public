@@ -177,11 +177,76 @@ export function GasGisView() {
       ...(c.gisLayers.authorizedAssets ? authorizedAssets : []),
       ...(c.gisLayers.authorizedEvents ? authorizedEvents : []),
     ];
-    const features = positions.map(({ gcj02 }) => new Marker({ position: [gcj02.lon, gcj02.lat] }));
+    type ClickableMarker = { on?: (event: string, callback: () => void) => void; off?: (event: string, callback: () => void) => void };
+    const handlers: Array<{ marker: unknown; handler: () => void }> = [];
+    const features = positions.map((feature) => {
+      const marker = new Marker({ position: [feature.gcj02.lon, feature.gcj02.lat] });
+      const handler = () => feature.kind === "asset"
+        ? c.locateAssetsOnMap({ view: "gis", assetId: feature.asset.asset_id })
+        : c.locateAssetsOnMap({ view: "gis", eventId: feature.event.event_id });
+      const clickable = marker as ClickableMarker;
+      clickable.on?.("click", handler);
+      handlers.push({ marker, handler });
+      return marker;
+    });
     if (!features.length) return;
     amap.map.add(features);
-    return () => { if (amap.alive) amap.map.remove(features); };
-  }, [amap, amapStatus, authorizedAssets, authorizedEvents, c.gisLayers.authorizedAssets, c.gisLayers.authorizedEvents]);
+    return () => {
+      for (const { marker, handler } of handlers) (marker as ClickableMarker).off?.("click", handler);
+      if (amap.alive) amap.map.remove(features);
+    };
+  }, [amap, amapStatus, authorizedAssets, authorizedEvents, c.gisLayers.authorizedAssets, c.gisLayers.authorizedEvents, c.locateAssetsOnMap]);
+
+  // 高德底图模式下也要保留区县点位：点击即可选中区县并打开右侧详情。
+  useEffect(() => {
+    if (!amap?.sdk.Marker || amapStatus !== "ready" || !c.gisLayers.adminRegions) return;
+    const Marker = amap.sdk.Marker;
+    type ClickableMarker = { on?: (event: string, callback: () => void) => void; off?: (event: string, callback: () => void) => void };
+    const handlers: Array<{ marker: unknown; handler: () => void }> = [];
+    const zoneLabel = { "主城核心区": "主城", "主城新区": "新区", "渝东北": "渝东北", "渝东南": "渝东南" } as const;
+    const zoneAnchor: Record<keyof typeof zoneLabel, { lon: number; lat: number }> = {
+      "主城核心区": { lon: 106.55, lat: 29.56 },
+      "主城新区": { lon: 105.72, lat: 29.22 },
+      "渝东北": { lon: 108.4, lat: 31.05 },
+      "渝东南": { lon: 108.2, lat: 29.2 },
+    };
+    const centerOf = (items: typeof CHONGQING_DISTRICTS) => zoneAnchor[items[0].zone];
+    const specs = zoneFilter === "all"
+      ? (Object.keys(zoneLabel) as Array<keyof typeof zoneLabel>).map((zone) => {
+        const items = CHONGQING_DISTRICTS.filter((district) => district.zone === zone);
+        const pos = centerOf(items);
+        return {
+          pos, text: `${zoneLabel[zone]} ${items.length}`, cluster: true,
+          title: `${zone} ${items.length} 个区县，点击展开`,
+          selected: items.some((district) => district.district_id === c.selectedDistrictId),
+          onClick: () => { setZoneFilter(zone); amap.map.setZoomAndCenter(9, [pos.lon, pos.lat]); },
+        };
+      })
+      : CHONGQING_DISTRICTS.filter((district) => district.zone === zoneFilter).map((district) => ({
+        pos: { lon: district.refLon, lat: district.refLat }, text: district.shortName, cluster: false,
+        title: `${district.name} · ${district.zone}`,
+        selected: c.selectedDistrictId === district.district_id,
+        onClick: () => c.selectDistrict(district.district_id, true),
+      }));
+    const markers = specs.map((spec) => {
+      const label = document.createElement("div");
+      label.className = `gas-amap-district-dot${spec.cluster ? " is-cluster" : ""}${spec.selected ? " is-selected" : ""}`;
+      label.textContent = spec.text;
+      const marker = new Marker({
+        position: [spec.pos.lon, spec.pos.lat], content: label, anchor: "center",
+        title: spec.title, zIndex: spec.cluster ? 200 : spec.selected ? 140 : 120,
+      });
+      (marker as ClickableMarker).on?.("click", spec.onClick);
+      handlers.push({ marker, handler: spec.onClick });
+      return marker;
+    });
+    if (!markers.length) return;
+    amap.map.add(markers);
+    return () => {
+      for (const { marker, handler } of handlers) (marker as ClickableMarker).off?.("click", handler);
+      if (amap.alive) amap.map.remove(markers);
+    };
+  }, [amap, amapStatus, zoneFilter, c.selectedDistrictId, c.selectDistrict, c.gisLayers.adminRegions]);
 
   useEffect(() => {
     const element = svgRef.current;
@@ -221,12 +286,12 @@ export function GasGisView() {
   const canUseTopology = c.mapping.edgeIds.length + c.mapping.nodeIds.length > 0;
 
   return (
-    <div className="gas-topology-shell gas-gis-shell" data-testid="gas-gis-view" data-gis-mode={amapStatus}
+    <div className="gas-topology-shell gas-gis-shell" data-testid="gas-gis-view" aria-label="重庆全域行政 GIS 视图" data-gis-mode={amapStatus}
       data-gis-adcode={adcode} data-gis-error={boundaryIssue?.reason} data-gis-provider-code={boundaryIssue?.providerCode}>
       <div className="gas-map-toolbar gas-gis-toolbar">
         <span className="gas-map-toolbar-title">
-          <strong>重庆全域行政 GIS 视图</strong>
-          <span className="gas-mode-pill is-emergency">{amapStatus === "ready" ? "高德区划边界" : amapStatus === "loading" ? "高德区划加载中" : "离线区县位置参考"}</span>
+          <span className="gas-mode-pill is-emergency" title={amapError ?? undefined}>{amapStatus === "ready" ? "在线区划" : amapStatus === "loading" ? "地图加载中" : "离线区划"}</span>
+          {authorizedAssets.length === 0 && <strong className="gas-gis-unavailable-bar" data-testid="gas-gis-unavailable" title={amapConfig.configured ? undefined : "高德运行配置待提供"}>本图只有行政区划和已授权坐标</strong>}
         </span>
         <div className="gas-gis-controls">
           <label className="gas-gis-district-select">
@@ -245,27 +310,18 @@ export function GasGisView() {
             </select>
           </label>
           <span className="gas-map-toolbar-actions">
-            <button type="button" aria-label="放大GIS地图" onClick={() => amapStatus === "ready" ? amap?.map.zoomIn() : setViewport((cur) => zoomGasViewport(cur, 1.2))}>＋</button>
-            <button type="button" aria-label="缩小GIS地图" onClick={() => amapStatus === "ready" ? amap?.map.zoomOut() : setViewport((cur) => zoomGasViewport(cur, 0.84))}>－</button>
+            <button type="button" aria-label="放大地图" onClick={() => amapStatus === "ready" ? amap?.map.zoomIn() : setViewport((cur) => zoomGasViewport(cur, 1.2))}>＋</button>
+            <button type="button" aria-label="缩小地图" onClick={() => amapStatus === "ready" ? amap?.map.zoomOut() : setViewport((cur) => zoomGasViewport(cur, 0.84))}>－</button>
             <button type="button" onClick={() => selectDistrictFromToolbar("500103")}>聚焦主城</button>
             <button type="button" onClick={() => selectDistrictFromToolbar(null)}>返回重庆全市</button>
             <button type="button" onClick={() => setDrawerOpen((v) => !v)}>{drawerOpen ? "收起区县栏" : "展开区县栏"}</button>
-            <button type="button" onClick={() => c.go({ gasMap: "topology" })}>返回GAS-M0合成拓扑</button>
+            <button type="button" onClick={() => c.go({ gasMap: "topology" })}>查看管网示意图</button>
           </span>
         </div>
       </div>
 
       <div className="gas-map-canvas gas-gis-canvas" data-district-open={drawerOpen} data-testid="gas-central-view">
-        {(amapStatus !== "ready" || authorizedAssets.length === 0) && (
-          <section className="gas-gis-unavailable-bar" data-testid="gas-gis-unavailable" role="status">
-            <div>
-              {authorizedAssets.length === 0 && <strong>{selectedDistrict?.name ?? "重庆全市"}暂无已授权燃气资产坐标</strong>}
-              {amapStatus !== "ready" && <span className="gas-gis-state-copy">{amapError ?? (amapConfig.configured ? "正在查验高德区划边界。" : "高德运行配置待提供，当前为离线行政参考。")}</span>}
-              {amapStatus === "fallback" && amapConfig.configured && <button type="button"
-                onClick={() => amap ? setRetryBoundary(value => value + 1) : setSdkAttempt(value => value + 1)}>重试在线边界</button>}
-            </div>
-          </section>
-        )}
+        {amapStatus === "fallback" && amapConfig.configured && <button type="button" className="gas-gis-retry" onClick={() => amap ? setRetryBoundary(value => value + 1) : setSdkAttempt(value => value + 1)}>重试在线边界</button>}
         {amapConfig.configured && <div ref={amapContainerRef} className="gas-amap-host" data-testid="gas-amap-host"
           aria-hidden={amapStatus !== "ready"}
           style={amapStatus === "ready" ? undefined : { opacity: 0, visibility: "hidden", pointerEvents: "none" }} />}
@@ -278,7 +334,7 @@ export function GasGisView() {
             data-testid="gas-gis-canvas"
             onPointerDown={(event) => {
               const target = event.target as Element;
-              if (target.closest("[data-district-id]")) return;
+              if (target.closest("[data-district-id], [data-authorized-event], [data-authorized-asset]")) return;
               const start = toSvgPoint(event);
               panRef.current = { x: viewport.x, y: viewport.y, startX: start.x, startY: start.y };
               event.currentTarget.setPointerCapture(event.pointerId);
@@ -330,6 +386,7 @@ export function GasGisView() {
                       }
                     }}
                   >
+                    <circle className="gas-gis-hit-area" cx={pos.x} cy={pos.y} r={isCoreCluster ? 16 : 13} />
                     <circle cx={pos.x} cy={pos.y} r={isCoreCluster ? 11 : selected ? 8 : 5} />
                     <text
                       x={district.district_id === "500120" && viewport.zoom < 1.8 && !selected ? pos.x - 9 : pos.x}
@@ -345,7 +402,10 @@ export function GasGisView() {
               {c.gisLayers.authorizedEvents && authorizedEvents.map((feat) => {
                 const pos = projectChongqingCoord(feat.gcj02.lon, feat.gcj02.lat);
                 return (
-                  <g key={feat.event.event_id} data-authorized-event={feat.event.event_id} className="gas-gis-auth-marker">
+                  <g key={feat.event.event_id} data-authorized-event={feat.event.event_id} className="gas-gis-auth-marker" role="button" tabIndex={0}
+                    aria-label={`打开事件 ${feat.event.event_id}`} onClick={() => c.locateAssetsOnMap({ view: "gis", eventId: feat.event.event_id })}
+                    onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); c.locateAssetsOnMap({ view: "gis", eventId: feat.event.event_id }); } }}>
+                    <circle className="gas-gis-hit-area" cx={pos.x} cy={pos.y} r="16" />
                     <circle cx={pos.x} cy={pos.y} r="7" />
                     <text x={pos.x + 9} y={pos.y + 4}>{feat.event.event_id}</text>
                   </g>
@@ -355,7 +415,10 @@ export function GasGisView() {
               {c.gisLayers.authorizedAssets && authorizedAssets.map((feat) => {
                 const pos = projectChongqingCoord(feat.gcj02.lon, feat.gcj02.lat);
                 return (
-                  <g key={feat.asset.asset_id} data-authorized-asset={feat.asset.asset_id} className="gas-gis-auth-marker is-asset">
+                  <g key={feat.asset.asset_id} data-authorized-asset={feat.asset.asset_id} className="gas-gis-auth-marker is-asset" role="button" tabIndex={0}
+                    aria-label={`打开资产 ${feat.asset.asset_id}`} onClick={() => c.locateAssetsOnMap({ view: "gis", assetId: feat.asset.asset_id })}
+                    onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); c.locateAssetsOnMap({ view: "gis", assetId: feat.asset.asset_id }); } }}>
+                    <rect className="gas-gis-hit-area" x={pos.x - 13} y={pos.y - 13} width="26" height="26" />
                     <rect x={pos.x - 4} y={pos.y - 4} width="8" height="8" />
                     <text x={pos.x + 8} y={pos.y + 3}>{feat.asset.asset_id}</text>
                   </g>
@@ -376,8 +439,8 @@ export function GasGisView() {
             {selected && !hasAuthorizedGasLocation(selected) ? (
               <div className="gas-gis-locate-actions">
                 {canUseTopology ? <button type="button" onClick={c.focusTopology}>
-                  {selectedAsset ? "切换到合成拓扑定位资产" : `切换到合成拓扑高亮 ${selectedEventRelatedIds.length} 项`}
-                </button> : <p>当前对象缺少可用的合成拓扑映射。</p>}
+                  {selectedAsset ? "在管网示意图中查看" : `在管网示意图中标出 ${selectedEventRelatedIds.length} 项`}
+                </button> : <p>这个对象还不能放到管网示意图上。</p>}
               </div>
             ) : null}
           </div>
@@ -416,12 +479,12 @@ export function GasGisView() {
 
       <div className="gas-map-bottombar" data-testid="gas-gis-layers">
         <div className="gas-layer-toggles" aria-label="GIS地图图层管理">
-          <label><input type="checkbox" checked={c.gisLayers.adminRegions} onChange={() => c.toggleGisLayer("adminRegions")} />重庆行政区划(参考)</label>
-          <label><input type="checkbox" checked={c.gisLayers.authorizedAssets} onChange={() => c.toggleGisLayer("authorizedAssets")} />授权设施点位({authorizedAssets.length})</label>
-          <label><input type="checkbox" checked={c.gisLayers.authorizedEvents} onChange={() => c.toggleGisLayer("authorizedEvents")} />授权事件点位({authorizedEvents.length})</label>
+          <label><input type="checkbox" checked={c.gisLayers.adminRegions} onChange={() => c.toggleGisLayer("adminRegions")} />重庆区县</label>
+          <label><input type="checkbox" checked={c.gisLayers.authorizedAssets} onChange={() => c.toggleGisLayer("authorizedAssets")} />真实管线（{authorizedAssets.length}）</label>
+          <label><input type="checkbox" checked={c.gisLayers.authorizedEvents} onChange={() => c.toggleGisLayer("authorizedEvents")} />真实事件（{authorizedEvents.length}）</label>
         </div>
         <p className="gas-map-selection" role="status">
-          {amapStatus === "ready" ? "高德区划" : `当前缩放 ${viewport.zoom.toFixed(2)}×`} · 授权设施 {authorizedAssets.length} / 事件 {authorizedEvents.length} · 仅受控坐标可落图
+          {amapStatus === "ready" ? "在线地图" : "离线地图"} · 合成管网不在本图 · 已授权坐标 {authorizedAssets.length}
         </p>
       </div>
     </div>

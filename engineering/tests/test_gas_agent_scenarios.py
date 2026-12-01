@@ -79,6 +79,7 @@ def test_registered_event_query_scope_preserved_when_model_omits_id(question, ex
         calls = 0
         elapsed_ms = 0
         usage = {}
+        model_id = "Qwen3.8-27B"
 
         def plan(self, question, asset_ids, event_ids):
             return GasModelPlan(tool="event.query")
@@ -89,6 +90,7 @@ def test_registered_event_query_scope_preserved_when_model_omits_id(question, ex
     monkeypatch.setattr(LocalGasModel, "from_environment", classmethod(lambda cls: Planner()))
     result = GasAgentService(GasFixtureService()).query(GasAgentQueryRequest(question=question))
     assert result.tools[0].status == "succeeded"
+    assert result.model_id == "Qwen3.8-27B"
     records = result.tools[0].data["items"]
     assert len(records) == expected_count
     if expected_count == 2:

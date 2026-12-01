@@ -4,3 +4,4 @@ release/*/dist/
 tsconfig.tsbuildinfo
 .vite/
 *.local
+dist.rollback-*/

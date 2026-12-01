@@ -2,8 +2,8 @@
 /**
  * 由 scripts/generate-platform-types.mjs 自动生成，请勿手工修改。
  * 来源：engineering/04_实施方案/02_接口与数据/openapi/waterpipnet-platform.openapi.json
- * 来源 SHA-256：acc296bc5b71476abf035de628a79f65260dbf1d549a7f58e9191b374fba622e
- * 来源版本：0.1.1；schema 数量：250
+ * 来源 SHA-256：607af71c7e762615d11cc8983cede9861229c36e4f0c594c8aea42199eafcb61
+ * 来源版本：0.1.1；schema 数量：263
  * 说明：只有声明了响应 schema 的接口会产出类型；未声明的接口在适配层显式处理。
  */
 /** 措施改变明确的网络状态，备用供水单独评价，不从图断连数中直接减去。 */
@@ -379,8 +379,43 @@ export interface DistrictResponse {
   validation_status?: "business_validated" | "not_business_validated" | "unknown";
 }
 
+export interface DryadExperimentConditions {
+  condition_kind: "baseline" | "gas_composition" | "leak_rate" | "leak_depth" | "other";
+  day_number?: number | null;
+  total_flow_slpm?: number | null;
+  leak_depth_m?: number | null;
+  composition_percent?: Record<string, number>;
+  source_text: string;
+  source_line: number;
+  evidence_ref: string;
+}
+
+export interface DryadExperimentSeries {
+  dataset_id?: "US-DRYAD-CH4";
+  version: string;
+  status: "succeeded" | "partial" | "not_found" | "unavailable";
+  experiment_id: string;
+  run_id?: string | null;
+  filename?: string | null;
+  member_sha256?: string | null;
+  columns?: Array<string>;
+  timestamp_column?: string | null;
+  time_basis?: "dataset_local_unverified";
+  timezone_status?: "unverified";
+  parsed_timestamp_count?: number;
+  unparsed_timestamp_count?: number;
+  total_matched?: number;
+  offset?: number;
+  limit?: number;
+  items?: Array<DryadSeriesPoint>;
+  evidence_refs?: Array<string>;
+  limitations?: Array<string>;
+  series_sha256?: string | null;
+}
+
 export interface DryadExperimentSummary {
   experiment_id: string;
+  run_id: string;
   filename: string;
   member_sha256: string;
   member_md5: string;
@@ -390,6 +425,7 @@ export interface DryadExperimentSummary {
   missing_counts?: Record<string, number>;
   sample_rows?: Array<Record<string, string>>;
   evidence_ref: string;
+  conditions?: DryadExperimentConditions | null;
 }
 
 export interface DryadQualityResponse {
@@ -402,6 +438,14 @@ export interface DryadQualityResponse {
   experiments?: Array<DryadExperimentSummary>;
   evidence_refs?: Array<string>;
   limitations?: Array<string>;
+}
+
+export interface DryadSeriesPoint {
+  row_number: number;
+  timestamp?: string | null;
+  values: Record<string, string | null>;
+  missing_fields?: Array<string>;
+  quality_flags?: Array<string>;
 }
 
 export interface Edge {
@@ -492,7 +536,7 @@ export interface GasAgentQueryRequest {
   asset_id?: string | null;
   event_id?: string | null;
   district_id?: string | null;
-  tool_hint?: "asset.query" | "event.query" | "map.locate" | "capabilities.query" | "event.explain" | "cuv.query" | "cuv.engineering.query" | "cuv.benchmark.query" | "monitoring.query" | "phmsa.incident.query" | "dryad.experiment.query" | "public.report.query" | "simulation.query" | "gaslib.quality.query" | null;
+  tool_hint?: "asset.query" | "event.query" | "map.locate" | "capabilities.query" | "event.explain" | "cuv.query" | "cuv.engineering.query" | "cuv.benchmark.query" | "monitoring.query" | "phmsa.incident.query" | "phmsa.analytics.query" | "phmsa.similar.query" | "dryad.experiment.query" | "dryad.series.query" | "public.report.query" | "simulation.query" | "gaslib.quality.query" | "knowledge.query" | null;
   cuv_at?: string | null;
   monitoring_ref?: GasObservationRef | null;
   cuv_draft?: GasCuvDraftRequest | null;
@@ -511,7 +555,7 @@ export interface GasAgentQueryResponse {
   dataset_id: "syn-gas-network-html54-0.1.0" | "syn-gas-public-weymouth-v1" | "US-PHMSA-INCIDENT" | "US-DRYAD-CH4" | "DE-GASLIB";
   model_status: "unavailable" | "ready";
   parser_source: "local_rule_not_llm" | "qwen_intent";
-  intent: "asset_query" | "event_query" | "map_locate" | "capabilities_query" | "event_explain" | "cuv_query" | "cuv_engineering_query" | "cuv_benchmark_query" | "monitoring_query" | "phmsa_query" | "dryad_query" | "public_report_query" | "simulation_query" | "gaslib_quality_query" | "clarify";
+  intent: "asset_query" | "event_query" | "map_locate" | "capabilities_query" | "event_explain" | "cuv_query" | "cuv_engineering_query" | "cuv_benchmark_query" | "monitoring_query" | "phmsa_query" | "phmsa_analytics_query" | "phmsa_similar_query" | "dryad_query" | "dryad_series_query" | "public_report_query" | "simulation_query" | "gaslib_quality_query" | "knowledge_query" | "freeform_chat" | "clarify";
   tools: Array<GasAgentToolResult>;
   model_id?: string | null;
   model_calls?: number;
@@ -520,7 +564,7 @@ export interface GasAgentQueryResponse {
   elapsed_ms?: number;
   error_code?: string | null;
   explanation?: string | null;
-  explanation_source?: "none" | "qwen_evidence_selection";
+  explanation_source?: "none" | "qwen_evidence_selection" | "qwen_freeform";
   evidence_refs?: Array<string>;
   limitations?: Array<string>;
   evidence_scope?: GasAgentEvidenceScope | null;
@@ -529,7 +573,7 @@ export interface GasAgentQueryResponse {
 }
 
 export interface GasAgentToolResult {
-  tool_name: "asset.query" | "event.query" | "map.locate" | "capabilities.query" | "event.explain" | "cuv.query" | "cuv.engineering.query" | "cuv.benchmark.query" | "monitoring.query" | "phmsa.incident.query" | "dryad.experiment.query" | "public.report.query" | "simulation.query" | "gaslib.quality.query";
+  tool_name: "asset.query" | "event.query" | "map.locate" | "capabilities.query" | "event.explain" | "cuv.query" | "cuv.engineering.query" | "cuv.benchmark.query" | "monitoring.query" | "phmsa.incident.query" | "phmsa.analytics.query" | "phmsa.similar.query" | "dryad.experiment.query" | "dryad.series.query" | "public.report.query" | "simulation.query" | "gaslib.quality.query" | "knowledge.query";
   tool_version?: "gas-tools-0.1.0";
   status: "succeeded" | "partial" | "unavailable" | "not_found";
   data?: Record<string, unknown>;
@@ -1198,6 +1242,66 @@ export interface GasIsolationPlan {
   derivation: string;
 }
 
+export interface GasKnowledgeCatalogResponse {
+  status: "ready" | "unavailable";
+  corpus_id: string;
+  corpus_version?: string | null;
+  retrieval_mode: "bm25" | "hybrid" | "none";
+  vector_status?: Record<string, unknown>;
+  documents?: Array<Record<string, unknown>>;
+  wiki_path?: string | null;
+  limitation: string;
+}
+
+export interface GasKnowledgeCitation {
+  evidence_id: string;
+  citation_id: string;
+  corpus_id: string;
+  document_id: string;
+  document_version: string;
+  document_title: string;
+  location: string;
+  title: string;
+  scope: string;
+  sensitivity: string;
+  rule_status: string;
+  score: number;
+  chunk_id: string;
+  content_hash: string;
+  source_hash: string;
+  source_length?: number | null;
+  source_truncated?: boolean;
+  provenance_status: string;
+  stored_hash: string;
+  stored_length: number;
+  content_length: number;
+  content_truncated?: boolean;
+  sent_truncated?: boolean;
+  sent_length: number;
+  sent_hash: string;
+  excerpts?: Array<Record<string, unknown>>;
+  integrity_status: string;
+  verification_status: string;
+  snippet: string;
+  content: string;
+  retrieval_mode: string;
+}
+
+export interface GasKnowledgeQueryRequest {
+  question: string;
+  limit?: number;
+}
+
+export interface GasKnowledgeQueryResponse {
+  status: "succeeded" | "not_found" | "unavailable";
+  corpus_id: string;
+  query: string;
+  retrieval_mode: "bm25" | "hybrid" | "none";
+  citations?: Array<GasKnowledgeCitation>;
+  evidence_refs?: Array<string>;
+  limitation: string;
+}
+
 export interface GasLayout {
   x: number;
   y: number;
@@ -1468,6 +1572,17 @@ export interface GasQualityWorkbench {
   health_score?: "unavailable";
   evidence_sha256: string;
   evidence_refs: Array<string>;
+}
+
+export interface GasRuntimeIdentity {
+  service?: "gas-synthetic";
+  data_mode?: "synthetic";
+  source_commit?: string | null;
+  source_tree?: string | null;
+  contract_sha256?: string | null;
+  contract_path?: string;
+  model_id: string;
+  model_status: "unavailable" | "starting" | "ready";
 }
 
 export interface GasSafety {
@@ -1890,6 +2005,29 @@ export interface OfflineEffect {
   backup_covered_critical_service_ids?: Array<string>;
 }
 
+export interface PhmsaAnalyticsResponse {
+  dataset_id?: "US-PHMSA-INCIDENT";
+  version: string;
+  status: "succeeded" | "not_found" | "unavailable";
+  total_matched: number;
+  filters?: Record<string, string | number | null>;
+  year_counts?: Array<PhmsaYearCount>;
+  category_counts?: Array<PhmsaCount>;
+  cause_counts?: Array<PhmsaCount>;
+  state_counts?: Array<PhmsaCount>;
+  missing_year: number;
+  missing_cause: number;
+  archive_evidence_refs?: Array<string>;
+  limitations?: Array<string>;
+  analytics_sha256: string;
+}
+
+export interface PhmsaCount {
+  label: string;
+  count: number;
+  evidence_refs?: Array<string>;
+}
+
 export interface PhmsaFileQuality {
   category: "gas_distribution" | "gas_transmission_gathering" | "lng" | "type_r_gas_gathering";
   path: string;
@@ -1921,6 +2059,42 @@ export interface PhmsaQualityResponse {
   total_records: number;
   evidence_refs?: Array<string>;
   limitations?: Array<string>;
+}
+
+export interface PhmsaSimilarItem {
+  record_id: string | null;
+  year: number | null;
+  event_date: string | null;
+  operator: string | null;
+  state: string | null;
+  city: string | null;
+  county: string | null;
+  cause: string | null;
+  commodity: string | null;
+  source_category: "gas_distribution" | "gas_transmission_gathering" | "lng" | "type_r_gas_gathering";
+  source_file: string;
+  source_row: number;
+  evidence_ref: string;
+  matched_terms?: Array<string>;
+  match_score: number;
+}
+
+export interface PhmsaSimilarResponse {
+  dataset_id?: "US-PHMSA-INCIDENT";
+  version: string;
+  status: "succeeded" | "not_found" | "unavailable";
+  query: string;
+  total: number;
+  items?: Array<PhmsaSimilarItem>;
+  evidence_refs?: Array<string>;
+  limitations?: Array<string>;
+  query_sha256: string;
+}
+
+export interface PhmsaYearCount {
+  year: number;
+  count: number;
+  evidence_refs?: Array<string>;
 }
 
 export interface PilotAccess {

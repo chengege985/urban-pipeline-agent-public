@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { useGasCockpit } from "./GasCockpitProvider";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { rememberedGasSpace, useGasCockpit } from "./GasCockpitProvider";
 import { GasTopologyView } from "./GasTopologyView";
 import { GAS_WINDOWS, PRIMARY_GAS_WINDOWS, type GasWindowId } from "./cockpitModel";
 import { GasRecordSummary } from "./GasAssetDirectory";
@@ -17,14 +17,31 @@ import { GasCuvEngineeringPanel } from "./GasCuvEngineeringPanel";
 import { GasCuvBenchmarkPanel } from "./GasCuvBenchmarkPanel";
 import { GasPilotPanel } from "./GasPilotPanel";
 import { GasDataM2Panel } from "./GasDataM2Panel";
-import { GasM2Indicators, GasM2Inspector, GasM2RecordsPane, useGasM2Workbench } from "./GasM2Workbench";
+import { GasM2Inspector, useGasM2Workbench } from "./GasM2Workbench";
+import { GasAlertFeed } from "./GasAlertFeed";
+import { GasPlanStage } from "./GasPlanStage";
+import { GasCuvPage, GasMonitoringPage } from "./GasBusinessPages";
 import { useGasScenario } from "./useGasScenario";
 import { GasQualityWorkbench } from "./GasQualityWorkbench";
 import { useGasTopic } from "./GasTopicPanel";
 import { GasTopicConversation } from "./GasTopicConversation";
 import { GasReadError } from "./GasDetails";
+import { GasSummaryRail } from "./GasSummaryRail";
+import { GasTopicView } from "./GasTopicView";
+import { GasBuildIdentity } from "./GasBuildIdentity";
 import type { GasM2Binding } from "../../shared/contracts/platform";
 import "./gas-sprint01.css";
+import "./gas-screen.css";
+
+function assetCrumb(id?: string) {
+  if (!id) return "未选择对象";
+  const short = id.replace(/^syn-gas-(pipe|node|valve|consumer)-/, "");
+  if (id.includes("-valve-")) return `阀门 ${short}`;
+  if (id.includes("-node-")) return `节点 ${short}`;
+  if (id.includes("-pipe-")) return `管段 ${short}`;
+  if (id.includes("-consumer-")) return `用户 ${short}`;
+  return short;
+}
 
 export function GasWindow({ id, children, actions, title = GAS_WINDOWS[id] }: {
   id: GasWindowId; children: ReactNode; actions?: ReactNode; title?: string;
@@ -38,7 +55,7 @@ export function GasWindow({ id, children, actions, title = GAS_WINDOWS[id] }: {
     <div className="gas-window-head" onPointerDown={start} onPointerMove={(event) => { const current = drag.current; if (current) c.moveWindow(id, {
       dx: Math.max(-260, Math.min(260, current.dx + event.clientX - current.x)), dy: Math.max(-160, Math.min(160, current.dy + event.clientY - current.y)),
     }); }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-      <h2 id={`gas-window-title-${id}`} tabIndex={-1}>{title}</h2>{actions}<button type="button" className="gas-window-close" aria-label={`隐藏${GAS_WINDOWS[id]}`} onClick={() => c.hideWindow(id)}>×</button></div>
+      <h2 id={`gas-window-title-${id}`} tabIndex={-1}>{title}</h2>{actions}<button type="button" className="gas-window-close" aria-label={`隐藏${title}`} onClick={() => c.hideWindow(id)}>×</button></div>
     <div className="gas-window-body">{children}</div><span className="gas-window-resize" aria-hidden="true" /></section>;
 }
 function GasDialog({ title, onClose, testId, children }: { title: string; onClose(): void; testId?: string; children: ReactNode }) {
@@ -116,9 +133,49 @@ function ExtraContent({ id, dataView, binding }: { id: GasWindowId; dataView: Pr
   </dl><h3>GIS与模型边界</h3><p>{c.capabilities.gis.reason}</p><p>智能体：{c.agent.health?.reason ?? gasAgentPresentation(c.agent).detail}</p>
     <p>物理供气 unknown；不输出实际关阀、复气、正式风险分或全重庆排行。</p><p>{c.caseView.data?.scoring.note ?? "评分专业口径未就绪。"}</p></>;
 }
+const PANE_KEY = "wpn-gas-cockpit-panes";
+type Panes = { left: number; right: number; bottom: number };
+const DEFAULT_PANES: Panes = { left: 238, right: 326, bottom: 180 };
+function readPanes(): Panes {
+  try {
+    const raw = localStorage.getItem(PANE_KEY);
+    if (!raw) return DEFAULT_PANES;
+    const parsed = JSON.parse(raw) as Partial<Panes>;
+    return {
+      left: Math.min(520, Math.max(180, Number(parsed.left) || DEFAULT_PANES.left)),
+      right: Math.min(620, Math.max(240, Number(parsed.right) || DEFAULT_PANES.right)),
+      bottom: Math.min(360, Math.max(120, Number(parsed.bottom) || DEFAULT_PANES.bottom)),
+    };
+  } catch { return DEFAULT_PANES; }
+}
+
 export function GasCockpit({ onNavigate }: { onNavigate(path: string): void }) {
   const c = useGasCockpit();
   const value = c.caseView.data;
+  const [panes, setPanes] = useState<Panes>(readPanes);
+  const workspaceRef = useRef<HTMLElement>(null);
+  const dragPane = useRef<{ kind: "left" | "right" | "bottom"; startX: number; startY: number; start: Panes } | null>(null);
+  useEffect(() => { try { localStorage.setItem(PANE_KEY, JSON.stringify(panes)); } catch { /* 忽略隐私模式存储失败 */ } }, [panes]);
+  const startPane = (kind: "left" | "right" | "bottom") => (event: ReactPointerEvent<HTMLDivElement>) => {
+    dragPane.current = { kind, startX: event.clientX, startY: event.clientY, start: panes };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  };
+  const movePane = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const current = dragPane.current;
+    if (!current) return;
+    const width = workspaceRef.current?.clientWidth ?? 1600;
+    const height = workspaceRef.current?.clientHeight ?? 800;
+    const dx = event.clientX - current.startX;
+    const dy = event.clientY - current.startY;
+    setPanes(() => {
+      if (current.kind === "left") return { ...current.start, left: Math.round(Math.min(width * .42, Math.max(180, current.start.left + dx))) };
+      if (current.kind === "right") return { ...current.start, right: Math.round(Math.min(width * .45, Math.max(240, current.start.right - dx))) };
+      return { ...current.start, bottom: Math.round(Math.min(height * .5, Math.max(120, current.start.bottom - dy))) };
+    });
+  };
+  const endPane = () => { dragPane.current = null; };
+  const resetPanes = () => setPanes(DEFAULT_PANES);
   const project = PRODUCT_EDITION === "project";
   const m2 = useGasM2Workbench(project);
   const topic = useGasTopic(m2.binding);
@@ -141,17 +198,19 @@ export function GasCockpit({ onNavigate }: { onNavigate(path: string): void }) {
     return () => { document.removeEventListener("click", close); document.removeEventListener("keydown", escape); };
   }, []);
   const mapActions = <div className="gas-map-mode" role="group" aria-label="中央视图">
-    <button type="button" aria-pressed={c.route.gasMap !== "gis"} onClick={() => c.go({ gasMap: "topology" })}>合成拓扑</button>
-    <button type="button" aria-pressed={c.route.gasMap === "gis"} onClick={() => c.go({ gasMap: "gis" })}>重庆GIS</button>
+    <button type="button" aria-pressed={c.route.gasMap !== "gis"} onClick={() => c.go({ gasMap: "topology" })}>管网示意</button>
+    <button type="button" aria-pressed={c.route.gasMap === "gis"} onClick={() => c.go({ gasMap: "gis" })}>重庆地图</button>
   </div>;
-  const monitoringAction = PRODUCT_EDITION !== "competition" ? <button type="button" data-testid="gas-monitoring-open" onClick={() => openData("demo")}>
-    合成监测预警
+  const monitoringAction = project ? <button type="button" data-testid="gas-monitoring-open" onClick={() => c.openTopic("monitoring")}>
+    监测回放
   </button> : undefined;
   const bodies: Record<(typeof PRIMARY_GAS_WINDOWS)[number], ReactNode> = {
     topology: <GasTopologyView drill={recordsWorkspace && !drill.workspace.error ? drill.scenario : undefined}
       comparison={recordsWorkspace && !drill.workspace.error ? drill.comparison : undefined} highlighted={drill.highlighted} />,
-    scenario: recordsWorkspace ? <GasM2RecordsPane workspace={m2} /> : <GasEventPanel />,
-    selected: recordsWorkspace && !c.route.gasObservation && c.route.gasSection !== "analysis" && c.route.gasSection !== "assistant"
+    scenario: recordsWorkspace ? <GasAlertFeed /> : <GasEventPanel />,
+    selected: recordsWorkspace && c.route.gasStep === "compare" && (c.route.gasEventId || c.route.gasAssetId)
+      ? <GasPlanStage drill={drill} />
+      : recordsWorkspace && c.route.gasSection !== "analysis" && c.route.gasSection !== "assistant"
       ? <GasM2Inspector workspace={m2} topic={topic} drill={drill} openQuality={() => openData("m2")}
         openQualityWorkbench={() => openData("quality")} /> : <GasInspector />,
     timeline: <GasTimelinePanel />,
@@ -167,25 +226,30 @@ export function GasCockpit({ onNavigate }: { onNavigate(path: string): void }) {
       >
         <input
           type="text"
-          aria-label="智能体快捷查询"
+          aria-label="向助手提问"
           value={c.assistantInput}
           onChange={(event) => c.setAssistantInput(event.target.value)}
-          placeholder="快捷输入：渝中区 / 定位故障 / CUV"
+          placeholder="问问当前预警、管段或处置影响"
         />
         <button type="submit" disabled={c.agent.status === "loading"}>发送查询</button>
       </form>
-      <div className="gas-task-list">
+      {project ? <button type="button" onClick={() => c.openTopic("assistant")}>进入问答</button> : <div className="gas-task-list">
         <button type="button" onClick={() => c.go({ gasSection: "assistant" })}>燃气智能体入口<span>{c.agent.health?.tools_status ?? "unknown"} / 只读工具</span></button>
         <button type="button" onClick={c.openAssistantDialog}>独立展开面板<span>意图 · 工具 · 定位</span></button>
         <button type="button" onClick={c.openDirectory}>资产分页目录<span>50条/页 · {c.summary.data?.total ?? "unknown"}记录</span></button>
-        {PRODUCT_EDITION === "competition"
-          ? <button type="button" onClick={() => onNavigate("/report")}>既有平台报告<span>兼容只读入口</span></button>
-          : <button type="button" onClick={() => c.openWindow("evidence")}>燃气证据报告<span>案例与版本 · JSON</span></button>}
-      </div>
+        <button type="button" onClick={() => onNavigate("/report")}>既有平台报告<span>兼容只读入口</span></button>
+      </div>}
     </div>,
     impact: null, services: null, layers: null, data: null, evidence: null, boundary: null,
   };
-  return <main className={`gas-cockpit-page gas-cockpit-unified gas-workbench gas-mode-${c.mode}${project ? " gas-sprint-cockpit" : ""}`} data-testid="gas-page" data-theme={theme} data-mode={c.mode} data-layout={c.layout} data-case-id={value?.case_id ?? "unknown"} data-case-identity={c.caseIdentity}>
+  const assetFocus = project && !c.topic && c.route.gasSection === "assets" && Boolean(c.route.gasAssetId);
+  const page = !project ? "cockpit" : c.topic === "cuv" ? "cuv" : c.topic === "monitoring" || c.topic === "alerts" ? "monitoring" : assetFocus ? "asset" : c.topic ? "topic" : "cockpit";
+  const backHome = () => {
+    const space = rememberedGasSpace();
+    c.go({ topic: undefined, gasAssetId: undefined, gasEventId: undefined, gasObservation: undefined, gasSection: "events", gasStep: undefined, gasMap: space.gasMap, gasDistrictId: space.gasDistrictId });
+  };
+  const windows = page === "asset" ? (["topology", "selected"] as const) : PRIMARY_GAS_WINDOWS;
+  return <main className={`gas-cockpit-page gas-cockpit-unified gas-workbench gas-mode-${c.mode}${project ? " gas-sprint-cockpit" : ""}${page === "asset" ? " gas-asset-focus" : ""}`} data-testid="gas-page" data-page={page} data-theme={theme} data-mode={c.mode} data-layout={c.layout} data-case-id={value?.case_id ?? "unknown"} data-case-identity={c.caseIdentity}>
     <header className="gas-app-bar">
       <div className="gas-app-brand"><span aria-hidden="true" className="gas-brand-mark">G</span><div><h1>{project ? "重庆燃气中控" : "重庆燃气智能监管"}</h1><span data-testid="product-edition-label">{PRODUCT.label}</span></div></div>
       {PRODUCT_EDITION === "competition" && <nav className="gas-domain-switch" aria-label="赛题3业务切换">
@@ -195,25 +259,34 @@ export function GasCockpit({ onNavigate }: { onNavigate(path: string): void }) {
       <nav className="gas-mode-switch" aria-label="中控模式">{(["overview", "risk", "emergency"] as const).map((mode) =>
         <button type="button" aria-pressed={c.mode === mode} key={mode} onClick={() => c.setMode(mode)}>{({ overview: "综合态势", risk: "风险分析", emergency: "应急推演" })[mode]}</button>)}</nav>
       <button type="button" className="gas-provenance-badge" onClick={() => openData(project ? "m2" : "demo")} title="查看数据来源、完整性和业务边界">
-        {project ? (m2.binding ? `GAS-M0 合成 · v${m2.binding.version}` : "GAS-M0 · 登记待就绪")
-          : "GAS-M0 合成数据 · 未经业务验证"}
+        {project ? (m2.binding ? "模拟演示数据" : "演示数据待就绪")
+          : "模拟演示数据 · 未经业务验收"}
       </button>
       <div className="gas-app-actions">
+        <GasBuildIdentity />
         {import.meta.env.VITE_WPN_GAS_DEMO === "1" && <span className="gas-status-pill" role="status" data-testid="gas-demo-model-status" data-status={c.agent.health?.model_status ?? "unknown"}>
           Qwen {c.agent.health?.model_status === "ready" ? "ready" : c.agent.health?.model_status === "starting" ? "starting · 规则工具可用" : c.agent.health?.tools_status === "ready" ? "unavailable · 规则工具可用" : "状态待确认"}
         </span>}
         <button type="button" data-testid="gas-theme-toggle" aria-label={theme === "dark" ? "切换浅色主题" : "切换深色主题"} onClick={toggleTheme}>{theme === "dark" ? "浅色工作台" : "深海蓝大屏"}</button>
-        <details className="gas-view-settings" ref={settings}><summary>视图设置（11窗口）</summary>
+        <details className="gas-view-settings gas-window-manager" ref={settings}><summary>高级设置</summary>
           <div className="gas-settings-content">
-            <h2>布局预设</h2><div className="gas-layout-options">{(["command", "analysis", "compact"] as const).map((layout) =>
-              <button type="button" key={layout} aria-pressed={c.layout === layout} onClick={() => { c.setLayout(layout); if (settings.current) settings.current.open = false; }}>{({ command: "指挥布局", analysis: "分析布局", compact: "紧凑布局" })[layout]}</button>)}</div>
-            <h2>11窗口管理</h2><div className="gas-window-options">{Object.entries(GAS_WINDOWS).map(([id, title]) => {
+            <h2>布局预设</h2><div className="gas-layout-options">{(["screen", "command", "analysis", "compact"] as const).map((layout) =>
+              <button type="button" key={layout} aria-pressed={c.layout === layout} onClick={() => { c.setLayout(layout); if (settings.current) settings.current.open = false; }}>{({ screen: "大屏指挥", command: "指挥布局", analysis: "分析布局", compact: "紧凑布局" })[layout]}</button>)}</div>
+            <h2>画面模块</h2><div className="gas-window-options">{Object.entries(GAS_WINDOWS).map(([id, title]) => {
               const winId = id as GasWindowId;
-              const status = c.hidden.has(winId) ? "已隐藏 · 恢复" : PRIMARY_GAS_WINDOWS.includes(winId) ? "主区已开" : c.activeWindow === winId ? "弹窗已开" : "打开面板";
-              return <button type="button" key={id} data-window-control={id} onClick={() => { c.openWindow(winId); if (settings.current) settings.current.open = false; }}><span>{title}</span><small>{status}</small></button>;
+              const status = project && winId === "tasks" ? "从智能助手打开"
+                : c.hidden.has(winId) ? "已隐藏 · 恢复" : PRIMARY_GAS_WINDOWS.includes(winId) ? "主区已开" : c.activeWindow === winId ? "弹窗已开" : "打开面板";
+              return <button type="button" key={id} data-window-control={id} onClick={() => {
+                if (project && winId === "tasks") c.openAssistantDialog();
+                else c.openWindow(winId);
+                if (settings.current) settings.current.open = false;
+              }}><span>{title}</span><small>{status}</small></button>;
             })}</div>
-            <div className="gas-settings-actions"><button type="button" onClick={() => { c.restoreWindows(); if (settings.current) settings.current.open = false; }}>恢复全部窗口</button><button type="button" onClick={() => { c.refresh(); if (project) m2.catalog.retry(); }}>刷新受控数据</button>
-              <button type="button" onClick={() => { c.go({ gasSection: "analysis", gasEventId: undefined, gasAssetId: undefined }); if (settings.current) settings.current.open = false; }}>风险就绪状态</button></div>
+            <div className="gas-settings-actions"><button type="button" onClick={() => { c.restoreWindows(); if (settings.current) settings.current.open = false; }}>恢复全部窗口</button><button type="button" onClick={() => { c.refresh(); if (project) m2.catalog.retry(); }}>刷新数据</button>
+              <button type="button" onClick={() => { openData("m2"); if (settings.current) settings.current.open = false; }}>数据台账</button>
+              <button type="button" onClick={() => { c.openTopic("research"); if (settings.current) settings.current.open = false; }}>公开资料</button>
+              <button type="button" onClick={() => { c.openTopic("report"); if (settings.current) settings.current.open = false; }}>证据报告</button>
+              <button type="button" onClick={() => { c.go({ gasSection: "analysis", gasEventId: undefined, gasAssetId: undefined }); if (settings.current) settings.current.open = false; }}>查看风险说明</button></div>
           </div>
         </details>
         <button type="button" className="gas-assistant-entry" onClick={c.openAssistantDialog} title={agentDisplay.detail} data-agent-tone={agentDisplay.tone}>
@@ -221,15 +294,31 @@ export function GasCockpit({ onNavigate }: { onNavigate(path: string): void }) {
         </button>
       </div>
     </header>
-    {project ? <GasM2Indicators workspace={m2} />
+    {project ? null
       : <GasRecordSummary catalogue={value} total={c.summary.data?.total ?? null} eventsTotal={c.events.data?.total ?? null} />}
     {c.route.gasRouteError ? <div className="gas-inline-route-error" role="alert">{c.route.gasRouteError}</div> : null}
-    <section className={`gas-cockpit-workspace gas-unified-workspace gas-layout-${c.layout}`} data-testid="gas-workspace">
-      {PRIMARY_GAS_WINDOWS.map((id) => !c.hidden.has(id) ? <GasWindow
-        title={recordsWorkspace && id === "scenario" ? "资产与事件" : project && id === "topology" ? "空间视图" : undefined}
+    {page === "cockpit" && project ? <GasSummaryRail binding={m2.binding} /> : null}
+    {page === "asset" ? <nav className="gas-asset-crumb" aria-label="当前位置">
+      <button type="button" onClick={backHome}>返回中控</button>
+      <span>资产专题</span>
+      <span>{assetCrumb(c.route.gasAssetId)}</span>
+    </nav> : null}
+    {page === "cuv" ? <GasCuvPage drill={drill} onBack={backHome} /> : null}
+    {page === "monitoring" ? <GasMonitoringPage onBack={backHome} /> : null}
+    {page === "topic" ? <GasTopicView binding={m2.binding} workspace={m2} drill={drill} /> : null}
+    {(page === "cockpit" || page === "asset") ? <section ref={workspaceRef} className={`gas-cockpit-workspace gas-unified-workspace gas-layout-${c.layout}`} data-testid="gas-workspace" data-page={page}
+      style={{ "--gas-left": `${panes.left}px`, "--gas-right": `${panes.right}px`, "--gas-bottom": `${panes.bottom}px` } as CSSProperties}>
+      {windows.map((id) => !c.hidden.has(id) ? <GasWindow
+        title={recordsWorkspace && id === "scenario" ? "监测预警" : project && id === "topology" ? "空间视图" : project && id === "selected" ? "当前对象" : project && id === "timeline" ? "处置过程" : project && id === "tasks" ? "智能问答" : undefined}
         key={`${id}:${c.windowRevision}`} id={id} actions={id === "topology" ? mapActions : id === "scenario" ? monitoringAction : undefined}>{bodies[id]}</GasWindow> : <section className={`gas-hidden-slot gas-window-${id}`} key={id}><button type="button" onClick={() => c.openWindow(id)}>恢复{GAS_WINDOWS[id]}</button></section>)}
-    </section>
-    <footer className="gas-cockpit-footer"><span>合成网络 · 图连通不等于真实供气 · 不提供现场控制指令</span><span data-testid="gas-case-status">{value?.data_mode ?? "unknown"} / {value?.status ?? (c.caseView.error ? "unavailable" : "loading")} / {value?.validation_status ?? "unknown"}</span></footer>
+      <div className="gas-splitter is-col-left" role="separator" aria-orientation="vertical" aria-label="拖拽调整左栏宽度，双击恢复默认"
+        onPointerDown={startPane("left")} onPointerMove={movePane} onPointerUp={endPane} onPointerCancel={endPane} onDoubleClick={resetPanes} />
+      <div className="gas-splitter is-col-right" role="separator" aria-orientation="vertical" aria-label="拖拽调整右栏宽度，双击恢复默认"
+        onPointerDown={startPane("right")} onPointerMove={movePane} onPointerUp={endPane} onPointerCancel={endPane} onDoubleClick={resetPanes} />
+      <div className="gas-splitter is-row" role="separator" aria-orientation="horizontal" aria-label="拖拽调整底部时间线高度，双击恢复默认"
+        onPointerDown={startPane("bottom")} onPointerMove={movePane} onPointerUp={endPane} onPointerCancel={endPane} onDoubleClick={resetPanes} />
+    </section> : null}
+    <footer className="gas-cockpit-footer"><span>当前为模拟演示。管网连通不代表真实供气，不能直接用于现场处置。</span><span data-testid="gas-case-status">{value ? "演示数据" : (c.caseView.error ? "数据不可用" : "数据读取中")}</span></footer>
     {c.activeWindow && !c.hidden.has(c.activeWindow) ? <GasDialog title={GAS_WINDOWS[c.activeWindow]} onClose={c.closeExtra}><GasWindow id={c.activeWindow}><ExtraContent id={c.activeWindow} dataView={dataView} binding={m2.binding} /></GasWindow></GasDialog> : null}
     {c.directoryOpen ? <GasDialog title="资产目录与真实详情" onClose={c.closeDirectory}><GasDirectoryPanel /></GasDialog> : null}
     {project && topic.focused && currentTopic && <GasTopicConversation key={currentTopic.evidence_sha256}

@@ -44,7 +44,7 @@ export function downloadGasFile(name: string, contents: string, extension: "html
 }
 
 export function formatGasMetric(metric: GasFieldMetric) {
-  if (metric.ratio === null) return "unknown · 无可检查分母";
+  if (metric.ratio === null) return "暂无法计算";
   return (metric.ratio * 100).toFixed(2) + "% · " + metric.valid + "/" + metric.checked;
 }
 
@@ -63,10 +63,19 @@ const graphLine = (graph: GasDrillGraphState) => graph.reachable_node_ids.length
 const limit = "正式健康评分与实际供气、压力、流量、泄漏和停气预测均为 unavailable。";
 
 export function topicPrintReport(topic: GasDataTopic, name: string) {
-  return printDocument(name + " · 燃气专题", topic.selection.scope === "demo" ? "DEMO / SYNTHETIC" : "重庆 GIS · 行政参考", [
+  const bare = topic.registered_assets === 0 && topic.registered_events === 0;
+  const conclusion = bare
+    ? "无设施登记，不作运营结论。这是行政参考专题，不是系统故障。"
+    : "以下只说明当前登记能核对的范围，不作为现场供气或处置结论。";
+  return printDocument(name + " · 燃气专题", topic.selection.scope === "demo" ? "DEMO / 合成演示" : "重庆 GIS · 行政参考", [
+    { title: "这次能说的结论", notes: [conclusion] },
+    { title: "覆盖说明", notes: [
+      "登记资产 " + topic.registered_assets + " · 登记事件 " + topic.registered_events,
+      "字段完整率 " + formatGasMetric(topic.field_completeness),
+      "授权管线坐标暂无。合成管网不画在行政区划图上。",
+    ] },
     { title: "范围与登记", notes: [scopeLine(topic.binding), topic.rule_version, "专题 SHA-256 " + topic.evidence_sha256,
-      "来源状态 " + topic.source_status, "登记资产 " + topic.registered_assets + " · 登记事件 " + topic.registered_events,
-      "字段完整率 " + formatGasMetric(topic.field_completeness), "授权管线坐标 unavailable。"] },
+      "来源状态 " + topic.source_status] },
     ...(topic.selected_asset ? [{ title: topic.selected_asset.asset_id, columns: ["登记字段","值"],
       rows: Object.entries(topic.selected_asset.fields).map(([key,value]) => [key, value === null ? "unknown" : JSON.stringify(value) ?? "unknown"]) }] : []),
     { title: "来源与审计范围", notes: [topic.administrative_source_uri ?? "资料来源见下列登记引用。",

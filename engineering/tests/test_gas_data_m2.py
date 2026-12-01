@@ -136,6 +136,7 @@ def test_qwen_selects_deterministic_evidence_and_never_receives_a_stale_binding(
     class Provider:
         calls = 0
         usage = {"total_tokens": 77}
+        model_id = "Qwen3.8-27B"
 
         def explain(self, sentences, *, question):
             assert question == "解释数据来源"
@@ -154,6 +155,7 @@ def test_qwen_selects_deterministic_evidence_and_never_receives_a_stale_binding(
     result = response.json()
     assert result["request_id"] == response.headers["X-Request-ID"]
     assert result["model_calls"] == 1 and result["explanation_source"] == "qwen_evidence_selection"
+    assert result["model_id"] == "Qwen3.8-27B"
     assert all(line in result["facts"] for line in result["answer"].splitlines())
     assert set(result["capabilities"].values()) == {"unavailable"}
 
@@ -229,6 +231,7 @@ def test_fix1_agent_boundary_rejects_unlisted_text_and_logs_only_the_violation_c
     class Provider:
         calls = 0
         usage = {"total_tokens": 12}
+        model_id = "Qwen3.8-27B"
 
         def explain(self, sentences, *, question):
             self.calls += 1
@@ -345,6 +348,7 @@ def test_scenario_qwen_only_reads_the_active_revision_and_returns_verified_facts
     class Provider:
         calls = 0
         usage = {"total_tokens": 22}
+        model_id = "Qwen3.8-27B"
 
         def explain(self, sentences, *, question):
             captured.append((sentences.copy(), question))
@@ -360,9 +364,11 @@ def test_scenario_qwen_only_reads_the_active_revision_and_returns_verified_facts
         second = client.post(path + "/explain", headers=READER, json=question)
     assert first.status_code == second.status_code == 200
     assert first.json()["explanation_source"] == "qwen_evidence_selection"
+    assert first.json()["model_id"] == "Qwen3.8-27B"
     assert first.json()["answer"].splitlines()[1] == captured[0][0][2]
     assert second.json()["explanation_source"] == "backend_facts"
     assert second.json()["model_error"] == "model_evidence_whitelist_violation"
+    assert second.json()["model_id"] is None
     assert unlisted not in second.text and unlisted not in caplog.text
     assert first.headers["x-request-id"] in caplog.text
     assert client.post(path + "/rollback", headers=READER, json={"expected_revision": 2}).status_code == 200
@@ -441,6 +447,7 @@ def test_drill_comparison_and_tools_enforce_pinned_revisions_and_actor(scenario_
     class Provider:
         calls = 0
         usage = {"total_tokens": 15}
+        model_id = "Qwen3.8-27B"
 
         def explain(self, facts, *, question):
             self.calls += 1
@@ -459,6 +466,7 @@ def test_drill_comparison_and_tools_enforce_pinned_revisions_and_actor(scenario_
             assert receipt["selection"] == payload["selection"]
             assert receipt["verified_sha256"] == payload["expected_sha256"]
             assert receipt["explanation_source"] == "qwen_evidence_selection"
+            assert receipt["model_id"] == "Qwen3.8-27B"
             assert receipt["request_id"] in caplog.text
     assert client.get(one, headers=READER).json()["transition"]["revision"] == 4
 
@@ -530,6 +538,7 @@ def test_quality_mapped_denominators_preparation_and_grounded_model(resources, m
     class Provider:
         calls = 1
         usage = {"total_tokens": 15}
+        model_id = "Qwen3.8-27B"
 
         def explain(self, facts, *, question):
             calls.append(facts)

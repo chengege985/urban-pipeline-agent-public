@@ -513,7 +513,7 @@ def select_evidence(result: GasScenarioAnswer, question: str) -> None:
                 raise ModelUnavailable("model_evidence_whitelist_violation")
             result.answer = "\n".join(dict.fromkeys((facts[0], *lines, facts[-1])))
             result.explanation_source = "qwen_evidence_selection"
-            result.model_id = MODEL_ID
+            result.model_id = provider.model_id
     except ModelUnavailable as exc:
         result.model_error = str(exc)
     if provider is not None:

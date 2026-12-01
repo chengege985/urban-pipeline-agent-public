@@ -1,10 +1,10 @@
-import { useCallback, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useGasCockpit } from "./GasCockpitProvider";
+import { faultDemoRoute, eventLabel } from "./presentation";
 import { GasReadError } from "./GasDetails";
-import { GasM2AnswerView } from "./GasDataM2Panel";
 import type { GasM2Binding, GasM2Kind, GasM2RecordPage } from "./dataM2Contract";
 import { useGasRead } from "./useGasRead";
-import { GasScenarioPanel } from "./GasScenarioPanel";
+import { GasDrillTrend } from "./GasDrillTrend";
 import { GasTopicPanel, type useGasTopic } from "./GasTopicPanel";
 import type { GasScenarioController } from "./useGasScenario";
 
@@ -29,6 +29,15 @@ const displayFields = Object.keys(labels);
 
 function text(value: unknown) {
   return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
+function showField(key: string, value: unknown) {
+  const raw = Array.isArray(value) ? strings(value).join("、") : text(value);
+  if (!raw) return "未提供";
+  if (key === "asset_status") return "模拟登记，尚未业务验收";
+  if (key === "location_status") return "没有真实坐标";
+  if (key === "source_status") return "模拟资料";
+  return raw;
 }
 
 function strings(value: unknown): string[] {
@@ -69,16 +78,20 @@ function ReadState({ workspace, resource }: { workspace: Workspace; resource?: R
     return <GasReadError error={error} retry={refresh ? workspace.catalog.retry : resource.retry}
       label={refresh ? "刷新数据登记" : "重试记录查询"} />;
   }
-  if (workspace.catalog.status === "loading" || resource?.status === "loading") return <p role="status">正在读取 M2 数据…</p>;
-  if (!workspace.binding) return <p className="gas-sprint-empty">GAS-M0 合成登记暂不可用</p>;
+  if (workspace.catalog.status === "loading" || resource?.status === "loading") return <p role="status">正在读取演示数据…</p>;
+  if (!workspace.binding) return <p className="gas-sprint-empty">演示数据暂时读不出来</p>;
   return null;
 }
 
 export function GasM2Indicators({ workspace }: { workspace: Workspace }) {
+  const counts = workspace.dataset?.record_counts;
+  // "assets" is not a record type in the registry; it is the sum of the three
+  // asset families plus topology nodes. Keep the KPI derived, never hard-coded.
+  const total = counts ? (counts.pipes ?? 0) + (counts.nodes ?? 0) + (counts.valves ?? 0) : null;
   return <section className="gas-sprint-metrics" aria-label="GAS-M0 数据指标" data-testid="gas-m2-indicators">
     <dl>
       {metrics.map(([label, key]) => <div key={key}><dt>{label}</dt>
-        <dd>{workspace.dataset?.record_counts[key] ?? "—"}</dd></div>)}
+        <dd>{key === "assets" ? total ?? "—" : counts?.[key] ?? "—"}</dd></div>)}
       <div className="gas-sprint-health"><dt>正式健康评分</dt><dd>unavailable</dd></div>
     </dl>
   </section>;
@@ -91,8 +104,11 @@ export function GasM2RecordsPane({ workspace }: { workspace: Workspace }) {
   const selected = views[view];
   const records = useRecords(workspace, selected.kind, selected.type);
   const query = filter.trim().toLowerCase();
-  const matches = records.data?.items.filter(row =>
-    (recordTitle(row) + " " + text(row.record_id)).toLowerCase().includes(query));
+  const matches = records.data?.items.filter(row => {
+    const district = text(row.district_id).trim();
+    const inDistrict = !c.selectedDistrictId || district === c.selectedDistrictId;
+    return inDistrict && (recordTitle(row) + " " + text(row.record_id)).toLowerCase().includes(query);
+  });
   return <div className="gas-sprint-records" data-testid="gas-m2-directory">
     <div role="group" aria-label="查询资产与事件" className="gas-sprint-tabs">
       {views.map(({ label }, index) => <button type="button" key={label} aria-pressed={index === view}
@@ -104,9 +120,9 @@ export function GasM2RecordsPane({ workspace }: { workspace: Workspace }) {
     </label>
     <ReadState workspace={workspace} resource={records} />
     {records.data && <p className="gas-sprint-result-count" role="status">
-      <strong>{matches?.length ?? 0}</strong> / {records.data.total} 条 · 合成登记
+      <strong>{matches?.length ?? 0}</strong> / {records.data.total} 条 · {c.selectedDistrictId ? `区县 ${c.selectedDistrictId} 作用域` : "合成登记"}
     </p>}
-    {matches?.length === 0 && <p className="gas-sprint-empty">没有匹配的记录</p>}
+    {matches?.length === 0 && <p className="gas-sprint-empty">没有匹配的记录{c.selectedDistrictId ? "；未登记区县映射的合成记录不会混入当前专题。" : ""}</p>}
     {!!matches?.length && <ul className="gas-sprint-record-list">
       {matches.map(row => {
         const id = String(row.record_id);
@@ -151,34 +167,6 @@ function RelatedRecords({ row, workspace }: { row: RecordRow; workspace: Workspa
   return null;
 }
 
-function RecordAssistant({ workspace, kind, id }: { workspace: Workspace; kind: "assets" | "events"; id: string }) {
-  const [question, setQuestion] = useState("");
-  const [submitted, setSubmitted] = useState<{ question: string; attempt: number }>();
-  const { api, binding } = workspace;
-  const read = useCallback((signal: AbortSignal) => api.m2Query({
-    binding: binding!, section: kind, record_id: id, question: submitted!.question,
-  }, signal), [api, binding, kind, id, submitted]);
-  const response = useGasRead(submitted && binding ? String(submitted.attempt) : null, read);
-  const busy = response.status === "loading";
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!question.trim() || busy) return;
-    setSubmitted(prev => ({ question: question.trim(), attempt: (prev?.attempt ?? 0) + 1 }));
-  }
-  return <form className="gas-m2-agent gas-sprint-assistant" aria-label="当前记录的 Qwen 只读查询" onSubmit={submit}>
-    <h4>Qwen 证据查询</h4>
-    <p className="gas-sprint-context"><span>当前对象</span><code>{id}</code></p>
-    <label className="gas-sr-only" htmlFor="gas-sprint-question">向 Qwen 提问</label>
-    <input id="gas-sprint-question" maxLength={600} value={question} onChange={event => setQuestion(event.target.value)}
-      placeholder="询问当前记录的属性或证据" />
-    <button type="submit" disabled={busy || !question.trim()}>{busy ? "查询中…" : "查询当前记录"}</button>
-    {response.error && <GasReadError error={response.error}
-      retry={response.error.status === 409 ? workspace.catalog.retry : response.retry}
-      label={response.error.status === 409 ? "刷新数据登记" : "重试证据查询"} />}
-    {response.data && <GasM2AnswerView answer={response.data} />}
-  </form>;
-}
-
 export function GasM2Inspector({ workspace, topic, drill, openQuality, openQualityWorkbench }: {
   workspace: Workspace; topic: ReturnType<typeof useGasTopic>; drill: GasScenarioController;
   openQuality(): void; openQualityWorkbench(): void;
@@ -186,21 +174,22 @@ export function GasM2Inspector({ workspace, topic, drill, openQuality, openQuali
   const c = useGasCockpit();
   const id = c.route.gasAssetId ?? c.route.gasEventId;
   return <section className="gas-sprint-inspector" data-testid="gas-m2-inspector">
-    {workspace.binding && <GasTopicPanel workspace={topic} openQuality={openQualityWorkbench} />}
+    {!id && workspace.binding && <GasTopicPanel workspace={topic} openQuality={openQualityWorkbench} />}
+    {!id && drill.workspace.data && <GasDrillTrend binding={drill.workspace.data.binding} count={drill.workspace.data.trust.observation_count} />}
+    {id ? <AssetActions id={id} /> : null}
     {id && workspace.binding ? <RecordDetail key={JSON.stringify([workspace.key, id, c.route.gasEventId])}
-      workspace={workspace} drill={drill} id={id} kind={c.route.gasAssetId ? "assets" : "events"} /> : <>
+      workspace={workspace} id={id} kind={c.route.gasAssetId ? "assets" : "events"} /> : <>
       <ReadState workspace={workspace} />
-      {workspace.binding && <GasScenarioPanel controller={drill} />}
       {workspace.binding && <div className="gas-sprint-selection-empty">
         <span className="gas-sprint-empty-icon" aria-hidden="true"><i /></span>
-        <strong>等待选择</strong><p>从左侧打开资产或事件，也可以直接点击合成拓扑中的对象。</p>
+        <strong>请选择对象</strong><p>从左侧预警或地图上选择管段、事件。全部管段在“查看全部管段”里。</p>
       </div>}
       {workspace.dataset && <section className="gas-sprint-quality" aria-label="数据源与质量">
         <h4>数据源与质量</h4>
         <dl className="gas-fields">
-          <div><dt>登记</dt><dd>{workspace.dataset.dataset_id} · {workspace.dataset.version}</dd></div>
-          <div><dt>字段核验</dt><dd>{workspace.dataset.schema_status}</dd></div>
-          <div><dt>质量状态</dt><dd>{workspace.dataset.quality_status}</dd></div>
+          <div><dt>资料</dt><dd>模拟管网 · {workspace.dataset.version}</dd></div>
+          <div><dt>字段</dt><dd>{{ unverified: "尚未核对", documented: "已有说明", verified: "已核对" }[workspace.dataset.schema_status]}</dd></div>
+          <div><dt>质量</dt><dd>{{ unavailable: "还不能判断", partial: "部分可用", checked: "已检查" }[workspace.dataset.quality_status]}</dd></div>
         </dl>
         <button type="button" onClick={openQuality}>查看来源与 {workspace.dataset.issues.length} 项异常</button>
       </section>}
@@ -208,8 +197,57 @@ export function GasM2Inspector({ workspace, topic, drill, openQuality, openQuali
   </section>;
 }
 
-function RecordDetail({ workspace, drill, id, kind }: {
-  workspace: Workspace; drill: GasScenarioController; id: string; kind: "assets" | "events";
+function AssetActions({ id }: { id: string }) {
+  const c = useGasCockpit();
+  const related = (c.events.data?.items ?? []).filter((item) => item.asset_ids?.includes(id));
+  const event = related[0];
+  const short = id.replace(/^syn-gas-(pipe|node|valve|consumer)-/, "");
+  const kind = id.includes("-valve-") ? "阀门" : id.includes("-node-") ? "节点" : id.includes("-consumer-") ? "用户" : id.includes("-pipe-") ? "管段" : "对象";
+  return <div className="gas-asset-actions">
+    <p className="gas-asset-lead">{short} · {kind} · {event ? "有关联演练" : "无关联事件"}</p>
+    {c.route.gasSection !== "assets" ? <button type="button" onClick={() => c.go({ gasSection: "assets", gasAssetId: id, gasMap: "topology", gasStep: undefined, topic: undefined })}>查看资产</button> : null}
+    <button type="button" disabled={!event} title={event ? "用这条管段自己的事件做方案对比" : "这条管段没有关联事件，不能生成方案"}
+      onClick={() => event && c.go({ gasEventId: event.event_id, gasAssetId: id, gasSection: "assets", gasMap: "topology", gasStep: "compare", topic: "cuv" })}>方案对比</button>
+    {!event ? <p>方案对比不可用：这条管段没有关联事件，不能生成方案。</p> : null}
+    <button type="button" onClick={() => {
+      c.setAssistantInput(event
+        ? `说明事件「${eventLabel(event)}」里 ${short} 的图连通变化，并区分图连通与实际供气。`
+        : `${short} 没有关联事件。只核对已有登记，不要编一套解释。`);
+      c.openAssistantDialog();
+    }}>询问助手</button>
+  </div>;
+}
+
+function AssetContext({ id }: { id: string }) {
+  const c = useGasCockpit();
+  const edge = c.caseView.data?.edges.find((item) => item.pipe_id === id);
+  const events = (c.events.data?.items ?? []).filter((item) => item.asset_ids?.includes(id));
+  const channel = c.monitoring.data?.channels.find((item) => item.asset_id === id);
+  const from = c.caseView.data?.nodes.find((item) => item.node_id === edge?.from_node_id);
+  const to = c.caseView.data?.nodes.find((item) => item.node_id === edge?.to_node_id);
+  const label = (node: { name?: string | null; node_id: string } | undefined, fallback?: string) =>
+    (node?.name && !node.name.startsWith("syn-gas-") ? node.name : (node?.node_id ?? fallback ?? "")).replace(/^syn-gas-(node|pipe|valve|edge)-/, "");
+  return <div className="gas-asset-context">
+    <p>{edge ? `连通 ${label(from, edge.from_node_id)} 和 ${label(to, edge.to_node_id)}` : "拓扑边尚未读到。不根据编号猜测位置。"}</p>
+    {channel ? <p>监测 {channel.events.length} 条。最近状态：{channel.state === "limit_exceeded" ? "有越限" : channel.state === "data_missing" ? "有缺数" : "没有越限"}。</p>
+      : <p>没有与这条管段对应的监测记录。</p>}
+    {events.length ? <p>关联演练 {events.length} 条：{events.map((item) => eventLabel(item)).join("、")}</p>
+      : <p>没有关联事件，因此这里不展示方案对比。</p>}
+    {c.route.gasStep === "explain" && events.length === 0 ? <div className="gas-explain-gap" role="status">
+      <p>这条管段没有关联事件，无法展开解释叙事。</p>
+      {(() => {
+        const target = faultDemoRoute(c.events.data?.items ?? []);
+        return target ? <button type="button" onClick={() => c.go({
+          gasEventId: target.gasEventId, gasAssetId: target.gasAssetId, gasSection: "events",
+          gasMap: "topology", gasStep: "explain", topic: undefined,
+        })}>转到故障演示</button> : null;
+      })()}
+    </div> : null}
+  </div>;
+}
+
+function RecordDetail({ workspace, id, kind }: {
+  workspace: Workspace; id: string; kind: "assets" | "events";
 }) {
   const c = useGasCockpit();
   const record = useRecords(workspace, kind, undefined, id);
@@ -218,26 +256,27 @@ function RecordDetail({ workspace, drill, id, kind }: {
   if (!row) return <ReadState workspace={workspace} resource={record} />;
   const title = kind === "events" ? "事件详情" : "资产详情";
   function close() {
-    if (kind === "assets") c.closeAsset();
+    if (kind === "assets") c.go({ gasAssetId: undefined, gasEventId: undefined, gasObservation: undefined, gasSection: "events", gasStep: undefined, topic: undefined, gasMap: "gis" });
     else c.go({ gasEventId: undefined, gasSection: "events" });
   }
   return <article className="gas-sprint-record-detail" aria-label={title} data-testid="gas-m2-detail-drawer" data-record-id={id}>
     <div className="gas-sprint-detail-head">
-      <div><span className="gas-sprint-kind">{title}</span><h3>{recordTitle(row)}</h3><code>{id}</code></div>
-      <button type="button" aria-label={c.route.gasAssetId && c.route.gasEventId ? "返回事件详情" : "清除当前选择"} onClick={close}>
-        {c.route.gasAssetId && c.route.gasEventId ? "返回事件" : "×"}
+      <div><span className="gas-sprint-kind">{title}</span><h3>{recordTitle(row)}</h3></div>
+      <button type="button" aria-label={c.route.gasAssetId && c.route.gasEventId ? "返回事件详情" : "返回中控"} onClick={close}>
+        {c.route.gasAssetId && c.route.gasEventId ? "返回事件" : "返回中控"}
       </button>
     </div>
-    <div className="gas-sprint-detail-meta"><span>合成 · {workspace.binding?.dataset_id} {workspace.binding?.version}</span>
-      <button type="button" onClick={c.focusTopology}>在合成拓扑定位</button></div>
-    <GasScenarioPanel controller={drill} selectedPipe={kind === "assets" && row.asset_type === "pipe" ? id : undefined} />
+    <AssetContext id={id} />
+    <div className="gas-sprint-detail-meta"><span>模拟管网 · {workspace.binding?.version}</span>
+      <button type="button" onClick={c.focusTopology}>在管网示意图中定位</button></div>
     <dl className="gas-fields">
       {displayFields.filter(key => Object.hasOwn(row, key)).map(key => <div key={key}><dt>{labels[key]}</dt>
-        <dd>{Array.isArray(row[key]) ? strings(row[key]).join("、") : text(row[key]) || "未提供"}</dd></div>)}
+        <dd>{showField(key, row[key])}</dd></div>)}
     </dl>
     <RelatedRecords row={row} workspace={workspace} />
-    {evidence.length > 0 && <details className="gas-m2-provenance"><summary>事件证据（{evidence.length}）</summary>
-      <ul>{evidence.map(ref => <li key={ref}><code>{ref}</code></li>)}</ul></details>}
-    <RecordAssistant workspace={workspace} kind={kind} id={id} />
+    <details className="gas-m2-provenance"><summary>编号与来源</summary>
+      <p><code>{id}</code></p>
+      {evidence.length > 0 ? <ul>{evidence.map(ref => <li key={ref}><code>{ref}</code></li>)}</ul> : <p>没有单独的证据编号。</p>}
+    </details>
   </article>;
 }
